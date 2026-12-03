@@ -39,8 +39,8 @@ assemblies_dir = "assemblies/"
 mapping_dir = "read-mapping/"
 bins_dir = "bins/"
 MAGs_dir = "MAGs/"
-logs_dir = "logs/"
-benchmarks_dir = "benchmarks/"
+logs_dir = run_info_dir + "logs/"
+benchmarks_dir = run_info_dir + "benchmarks/"
 for dir in (assemblies_dir, mapping_dir, logs_dir, benchmarks_dir):
     os.makedirs(dir, exist_ok = True)
 

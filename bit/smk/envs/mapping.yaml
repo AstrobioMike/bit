@@ -2,6 +2,7 @@ name: mapping
 channels:
     - conda-forge
     - bioconda
+    - nodefaults
 dependencies:
     - bowtie2=2.5.5
     - bbmap=40.05

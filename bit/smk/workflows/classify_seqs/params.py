@@ -17,8 +17,6 @@ DESCRIPTION = """
 
 EXAMPLE = "bit classify-seqs -f assembly-1.fasta assembly-2.fasta"
 
-OUTPUTS_NOTE = "There is one '<input name>-tax.tsv' table per input fasta file (with --genomes, one 'genome-taxonomies.tsv')."
-
 # the settings that matter to --setup-dbs-only
 DB_SETUP_SETTINGS = ()
 

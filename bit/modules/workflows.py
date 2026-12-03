@@ -19,7 +19,8 @@ from importlib.metadata import version
 from pathlib import Path
 import yaml # type: ignore
 from bit.modules.general import get_package_path, report_message, notify_premature_exit, color_text
-from bit.modules.snakemake import build_snakemake_cmd, run_snakemake, planned_conda_envs, conda_env_urls
+from bit.modules.snakemake import (build_snakemake_cmd, run_snakemake, planned_conda_envs, conda_env_urls,
+                                   KNOWN_PATH_ENVS, known_env_path, create_known_env, RUN_INFO_DIR)
 
 
 # cli name -> directory under bit/smk/workflows/
@@ -341,8 +342,9 @@ def check_steps_can_run(report, memory_mb, memory_given):
 
 def run_workflow(workflow, settings, args, command):
     """
-    The run directory is the output directory: the full config is written there as config.yaml
-    (the Snakefile reads it), next to the outputs and a record of the command.
+    The run directory is the output directory: the full config is written in its run-info/ subdirectory as
+    config.yaml (handed to snakemake with --configfile), next to a record of the command and the steps' logs and
+    benchmarks.
     """
     workflow_dir = Path(args.workflow_dir).resolve() if args.workflow_dir else workflow.directory
     snakefile = workflow_dir / "Snakefile"
@@ -393,8 +395,11 @@ def run_workflow(workflow, settings, args, command):
         print(f"    They are in: {color_text(str(ref_root) + '/', 'green')}\n")
         return
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    write_config(workflow, settings, output_dir / "config.yaml", command)
+    # what the run writes about itself (the config, the command, and the steps' logs and benchmarks) goes in run-info/
+    run_info_dir = output_dir / RUN_INFO_DIR
+    run_info_dir.mkdir(parents=True, exist_ok=True)
+    config_file = run_info_dir / "config.yaml"
+    write_config(workflow, settings, config_file, command)
 
     threads = settings.get("threads") or 1
 
@@ -408,15 +413,18 @@ def run_workflow(workflow, settings, args, command):
     # bit sets up the reference databases itself (below), so the workflow doesn't check for them
     config_pairs = (["ref_dbs_set_up_by_bit=True"] if ref_dbs else []) + \
                    ([f"memory_total_mb={memory_mb}"] if memory_mb else [])
+    # (absolute, so where bit puts the environments it sets up itself is where the rules look for them)
+    conda_prefix = os.path.abspath(args.conda_prefix) if args.conda_prefix else None
     cmd_args = dict(
         snakefile=snakefile,
         directory=output_dir,
         cores=args.jobs * threads,
         use_conda=True,
-        conda_prefix=args.conda_prefix,
+        conda_prefix=conda_prefix,
         rerun_incomplete=args.rerun_incomplete,
         extra_args=args.snakemake_args,
         config_pairs=config_pairs or None,
+        configfile=config_file,
     )
 
     # a dry run first, for what snakemake itself plans: each step's memory, and the conda environments it still
@@ -430,33 +438,47 @@ def run_workflow(workflow, settings, args, command):
     # steps that aren't there yet, and what the steps it still has to do download themselves (where they run on
     # this machine)
     envs_to_create = planned_conda_envs(planned)
+    # those bit sets up itself under a known name (snakemake only plans them from their files while they aren't there)
+    known_envs_to_create = [(KNOWN_PATH_ENVS[Path(env).name], env, known_env_path(KNOWN_PATH_ENVS[Path(env).name], conda_prefix))
+                            for env in envs_to_create if Path(env).name in KNOWN_PATH_ENVS]
+    envs_to_create = [env for env in envs_to_create if Path(env).name not in KNOWN_PATH_ENVS]
     step_urls = []
     if workflow.downloads_from and not runs_on_cluster(args.snakemake_args):
         to_do = planned_jobs_memory(planned) or {}
         step_urls = [url for rule, rule_urls in workflow.downloads_from.items() if rule in to_do for url in rule_urls]
-    urls = (download_urls(missing_dbs) if missing_dbs else []) + conda_env_urls(envs_to_create) + step_urls
+    urls = (download_urls(missing_dbs) if missing_dbs else []) + \
+           conda_env_urls(envs_to_create + [env for _, env, _ in known_envs_to_create]) + step_urls
     if urls and not args.dry_run:
-        env_note = None
+        env_note = []
+        if known_envs_to_create:
+            from bit.modules.connectivity import known_path_env_note
+            for name, env, path in known_envs_to_create:
+                env_note += known_path_env_note(name, env, path)
         if envs_to_create:
             from bit.modules.connectivity import shared_conda_prefix_note
-            env_note = shared_conda_prefix_note(
+            env_note += shared_conda_prefix_note(
                 [Path(env).stem for env in envs_to_create],
                 # (`bit run-wf` passes what follows `--` to snakemake)
                 "adding `-- --conda-create-envs-only` to the same command there creates just them"
                 if workflow.name in WORKFLOWS else None)
-        require_internet_for(urls, "the db" if missing_dbs else ("the data" if step_urls else None), env_note)
+        require_internet_for(urls, "the db" if missing_dbs else ("the data" if step_urls else None), env_note or None)
 
     # any reference database missing is set up now, before snakemake starts (so the progress bars have the terminal)
     if ref_dbs and not args.dry_run:
         from bit.modules.ref_dbs import set_up_missing
         set_up_missing(ref_root, ref_dbs, check_internet=False)
 
+    # and the conda environments bit sets up itself, which the rules then use by their known path
+    if not args.dry_run:
+        for name, env, path in known_envs_to_create:
+            create_known_env(name, env, path)
+
     cmd = build_snakemake_cmd(**cmd_args, dry_run=args.dry_run,
                               resources=[f"mem_mb={memory_mb}"] if memory_mb else None)
     run_snakemake(cmd)
 
     if not args.dry_run:
-        with open(output_dir / "command-execution-info.txt", "w") as f:
+        with open(run_info_dir / "command-execution-info.txt", "w") as f:
             f.write(f"bit version: v{version('bit')}\n\n")
             f.write(f"Rendered command:\n{command}\n\n")
             f.write(f"Snakemake command:\n{shlex.join(cmd)}\n\n")
@@ -468,14 +490,16 @@ def run_workflow(workflow, settings, args, command):
         print("    No workflow steps were run, but you can see what would have been done above.")
         if missing_dbs:
             print(f"    These reference databases would be set up first in {ref_root}/: {', '.join(missing_dbs)}")
-        if envs_to_create:
-            print(f"    These conda environments would be created first: {', '.join(Path(e).stem for e in envs_to_create)}")
+        if envs_to_create or known_envs_to_create:
+            names = [name for name, _, _ in known_envs_to_create] + [Path(e).stem for e in envs_to_create]
+            print(f"    These conda environments would be created first: {', '.join(names)}")
         if urls:
             from bit.modules.connectivity import note_for_a_dry_run
             note_for_a_dry_run(urls)
     else:
         report_message("DONE!", color="green")
-        print(f"    All outputs are in: {color_text(str(output_dir) + '/', 'green')}")
+        # (as it was given, e.g. relative for the default)
+        print(f"    All outputs are in: {color_text(str(args.output_dir).rstrip('/') + '/', 'green')}")
         if workflow.outputs_note:
             print(f"    {workflow.outputs_note}")
     print(f"\n{border}\n")

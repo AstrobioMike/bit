@@ -3,5 +3,6 @@ channels:
     - conda-forge
     - bioconda
     - astrobiomike
+    - nodefaults
 dependencies:
     - bit=2.14.1

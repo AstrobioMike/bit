@@ -2,6 +2,11 @@
 
 import os
 import sys
+from bit.modules.snakemake import KNOWN_PATH_ENVS, RUN_INFO_DIR
+
+# what a run writes about itself, apart from its results (the steps' logs and benchmarks; bit writes the config used and
+# the command there too)
+run_info_dir = RUN_INFO_DIR + "/"
 
 _tty_colors = {
     'green' : '\033[0;32m%s\033[0m',
@@ -10,7 +15,16 @@ _tty_colors = {
 }
 
 def env(name):
-    """Path of one of the shared conda environment files (SMK is set by the workflow's Snakefile)."""
+    """
+    Path of one of the shared conda environment files (SMK is set by the workflow's Snakefile), or, for those bit sets
+    up itself under a known name in the conda prefix (bit.modules.snakemake.KNOWN_PATH_ENVS), that environment once
+    it's there. Until then, snakemake creates it from the file as usual (under its hashed name).
+    """
+    conda_prefix = workflow.deployment_settings.conda_prefix
+    if name in KNOWN_PATH_ENVS and conda_prefix:
+        known = os.path.join(os.path.abspath(str(conda_prefix)), KNOWN_PATH_ENVS[name])
+        if os.path.isdir(known):
+            return known
     return os.path.join(SMK, "envs", name)
 
 
@@ -39,7 +53,7 @@ def read_id_list(path):
     return ids
 
 
-def combine_benchmarks(benchmarks_dir = "benchmarks", out_name = "ALL-benchmarks.tsv"):
+def combine_benchmarks(benchmarks_dir = run_info_dir + "benchmarks", out_name = "ALL-benchmarks.tsv"):
     """Combines the per-job snakemake benchmark files into one table (first column: the process)."""
     if not os.path.isdir(benchmarks_dir):
         return

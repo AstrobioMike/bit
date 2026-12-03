@@ -21,6 +21,9 @@ include: os.path.join(SMK, "rules", "common.smk")
 
 sra_env = os.path.join(SMK, "envs", "sra-dl.yaml")
 
+logs_dir = run_info_dir + "logs/"
+benchmarks_dir = run_info_dir + "benchmarks/"
+
 ## when i want to try integrating combining runs that belong to the same sample given an input table, revisit what i did here:
     # https://github.com/AstrobioMike/NASA-Exo-N-project/blob/main/metagenomics/workflow/Snakefile
 
@@ -78,7 +81,7 @@ wildcard_constraints:
 
 rule all:
     input:
-        expand("logs/triggers/sample-{sample}.done", sample = sample_runs) if sample_runs else expand("logs/triggers/{acc}.done", acc = accessions)
+        expand(logs_dir + "triggers/sample-{sample}.done", sample = sample_runs) if sample_runs else expand(logs_dir + "triggers/{acc}.done", acc = accessions)
 
 
 onsuccess:
@@ -96,9 +99,9 @@ rule prefetch:
     output:
         temp("{acc}-tmp/{acc}/{acc}.sra")
     benchmark:
-        "benchmarks/{acc}-prefetch-benchmarks.tsv"
+        benchmarks_dir + "{acc}-prefetch-benchmarks.tsv"
     log:
-        "logs/prefetch-{acc}.log"
+        logs_dir + "prefetch-{acc}.log"
     shell:
         """
         prefetch --max-size {params.max_size} --progress -O {wildcards.acc}-tmp {wildcards.acc} > {log} 2>&1
@@ -115,15 +118,15 @@ rule fasterq_dump_and_gzip:
     input:
         "{acc}-tmp/{acc}/{acc}.sra"
     output:
-        touch("logs/triggers/{acc}.done")
+        touch(logs_dir + "triggers/{acc}.done")
     params:
         keep_sra_files = keep_sra_files
     threads:
         config["threads"]
     benchmark:
-        "benchmarks/{acc}-fasterq-dump-benchmarks.tsv"
+        benchmarks_dir + "{acc}-fasterq-dump-benchmarks.tsv"
     log:
-        "logs/fasterq-dump-{acc}.log"
+        logs_dir + "fasterq-dump-{acc}.log"
     shell:
         """
         fasterq-dump --progress -O {wildcards.acc}-tmp/ --seq-defline '@$ac.$si/$ri $sn' --qual-defline '+' --threads {threads} {input} > {log} 2>&1
@@ -152,31 +155,32 @@ rule combine_runs:
     """
     This rule combines the fastq files of the runs that belong to a sample (or just renames them if there is
     only one run), when sample names were given in the accessions file. The runs' own files are removed once the
-    sample's files are written. The runs a sample's files hold are kept in logs/combined-runs/, so a rerun (after a
+    sample's files are written. The runs a sample's files hold are kept in run-info/logs/combined-runs/, so a rerun (after a
     failure, or with runs added to a sample) only adds the ones that are missing.
     """
     input:
-        lambda wildcards: expand("logs/triggers/{acc}.done", acc = sample_runs[wildcards.sample])
+        lambda wildcards: expand(logs_dir + "triggers/{acc}.done", acc = sample_runs[wildcards.sample])
     output:
-        touch("logs/triggers/sample-{sample}.done")
+        touch(logs_dir + "triggers/sample-{sample}.done")
     params:
-        accs = lambda wildcards: sample_runs[wildcards.sample]
+        accs = lambda wildcards: sample_runs[wildcards.sample],
+        logs_dir = logs_dir
     log:
-        "logs/combine-runs-{sample}.log"
+        logs_dir + "combine-runs-{sample}.log"
     shell:
         r"""
         cd fastq-files
         # the runs already combined into this sample's files (by an earlier run of the workflow), so a rerun, or one
         # with runs added to the sample, only adds what's missing
-        held=../logs/combined-runs/{wildcards.sample}.txt
-        mkdir -p ../logs/combined-runs
+        held=../{params.logs_dir}combined-runs/{wildcards.sample}.txt
+        mkdir -p ../{params.logs_dir}combined-runs
         [ -s ${{held}} ] || : > ${{held}}
         : > ../{log}
 
         for acc in $(cat ${{held}}); do
             case " {params.accs} " in
                 *" ${{acc}} "*) ;;
-                *) printf "The files of sample {wildcards.sample} already hold run ${{acc}}, which isn't listed for it anymore. To combine its runs anew, remove fastq-files/{wildcards.sample}*.fastq.gz, ${{held#../}} and the trigger files of the runs it held ($(for a in $(cat ${{held}}); do printf "logs/triggers/${{a}}.done "; done)), and run again.\n" > ../{log}
+                *) printf "The files of sample {wildcards.sample} already hold run ${{acc}}, which isn't listed for it anymore. To combine its runs anew, remove fastq-files/{wildcards.sample}*.fastq.gz, ${{held#../}} and the trigger files of the runs it held ($(for a in $(cat ${{held}}); do printf "{params.logs_dir}triggers/${{a}}.done "; done)), and run again.\n" > ../{log}
                    exit 1 ;;
             esac
         done
@@ -194,7 +198,7 @@ rule combine_runs:
             elif [ -f ${{acc}}.fastq.gz ]; then
                 n_single=$((n_single + 1))
             else
-                printf "No fastq files were found for run ${{acc}}. To download it again, remove logs/triggers/${{acc}}.done and run again.\n" > ../{log}
+                printf "No fastq files were found for run ${{acc}}. To download it again, remove {params.logs_dir}triggers/${{acc}}.done and run again.\n" > ../{log}
                 exit 1
             fi
         done

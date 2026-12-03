@@ -29,8 +29,8 @@ except ValueError as problem:
 
 IDs = sorted(fastas)
 
-logs_dir = "logs/"
-benchmarks_dir = "benchmarks/"
+logs_dir = run_info_dir + "logs/"
+benchmarks_dir = run_info_dir + "benchmarks/"
 work_dir = "working-files/"
 for dir in (logs_dir, benchmarks_dir, work_dir):
     os.makedirs(dir, exist_ok = True)

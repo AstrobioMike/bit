@@ -2,6 +2,7 @@ name: qc
 channels:
     - conda-forge
     - bioconda
+    - nodefaults
 dependencies:
     - fastqc=0.13.0
     - multiqc=1.35

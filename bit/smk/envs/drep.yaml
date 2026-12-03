@@ -2,6 +2,7 @@ name: drep
 channels:
     - conda-forge
     - bioconda
+    - nodefaults
 # dRep is installed from PyPI: its bioconda package depends on CheckM (v1), whose install downloads a 1.4 GB
 # database; dRep only runs CheckM when it isn't given genome quality, and the workflows give it checkm2's
 dependencies:

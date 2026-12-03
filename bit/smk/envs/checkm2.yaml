@@ -2,5 +2,6 @@ name: checkm2
 channels:
     - conda-forge
     - bioconda
+    - nodefaults
 dependencies:
     - checkm2=1.1.0

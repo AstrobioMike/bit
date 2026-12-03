@@ -31,8 +31,8 @@ genome_IDs = sorted(glob_wildcards(genomes_dir + "{id,[^/]+}" + extension).id)
 if not genome_IDs:
     exit_with_message(f"No files ending with '{extension}' were found in '{genomes_dir}' :(")
 
-logs_dir = "logs/"
-benchmarks_dir = "benchmarks/"
+logs_dir = run_info_dir + "logs/"
+benchmarks_dir = run_info_dir + "benchmarks/"
 for dir in (logs_dir, benchmarks_dir):
     os.makedirs(dir, exist_ok = True)
 

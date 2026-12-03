@@ -250,7 +250,10 @@ def test_run_builds_the_expected_snakemake_command(mock_run, monkeypatch, tmp_pa
     assert cmd[cmd.index("--software-deployment-method") + 1] == "conda"
     assert "--dry-run" in cmd
     assert cmd[cmd.index("--snakefile") + 1].endswith("dl_sra_reads/Snakefile")
-    assert yaml.safe_load((out / "config.yaml").read_text())["threads"] == 4
+    # the config, with the rest of what the run writes about itself, is in run-info/, and handed to snakemake from there
+    assert cmd[cmd.index("--configfile") + 1] == str(out / "run-info" / "config.yaml")
+    assert yaml.safe_load((out / "run-info" / "config.yaml").read_text())["threads"] == 4
+    assert not (out / "config.yaml").exists()
 
 
 @patch("bit.modules.workflows.run_snakemake")
@@ -267,7 +270,23 @@ def test_workflow_dir_uses_the_saved_copy_and_its_config(mock_run, monkeypatch, 
     cmd = mock_run.call_args[0][0]
     assert cmd[cmd.index("--snakefile") + 1] == str(dest / "Snakefile")
     assert "--quiet" in cmd                                   # given after `--`, passed to snakemake as is
-    assert yaml.safe_load((out / "config.yaml").read_text())["threads"] == 3
+    assert yaml.safe_load((out / "run-info" / "config.yaml").read_text())["threads"] == 3
+
+
+def test_the_configfile_given_is_passed_and_ends_before_the_next_option():
+    cmd = build_snakemake_cmd("x.smk", "out", 4, configfile="out/run-info/config.yaml", config_pairs=["a=1"])
+    i = cmd.index("--configfile")
+    assert cmd[i + 1] == "out/run-info/config.yaml" and cmd[i + 2].startswith("--")
+    assert "--configfile" not in build_snakemake_cmd("x.smk", "out", 4)
+
+
+def test_the_workflows_write_their_logs_and_benchmarks_in_run_info():
+    # (common.smk sets run_info_dir from bit.modules.snakemake.RUN_INFO_DIR)
+    for name in wf.WORKFLOW_DIRS:
+        snakefile = (wf.load_workflow(name).directory / "Snakefile").read_text()
+        assert 'logs_dir = run_info_dir + "logs/"' in snakefile, name
+        assert 'benchmarks_dir = run_info_dir + "benchmarks/"' in snakefile, name
+        assert not re.search(r'(?<!run_info_dir \+ )"(logs|benchmarks)/', snakefile), name
 
 
 def test_config_pairs_go_last_in_the_snakemake_command():

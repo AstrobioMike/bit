@@ -64,8 +64,8 @@ mapping_dir = outputs_dir + "read-mapping/"
 combined_outputs_dir = outputs_dir + "combined-outputs/"
 bins_dir = outputs_dir + "bins/"
 MAGs_dir = outputs_dir + "MAGs/"
-logs_dir = "logs/"
-benchmarks_dir = "benchmarks/"
+logs_dir = run_info_dir + "logs/"
+benchmarks_dir = run_info_dir + "benchmarks/"
 
 dirs_to_create = [fastqc_out_dir, raw_fastqc_dir, filtered_fastqc_dir, filtered_reads_dir,
                   assemblies_dir, mapping_dir, logs_dir, benchmarks_dir]

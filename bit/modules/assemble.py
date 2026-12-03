@@ -2,8 +2,7 @@ import os
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from subprocess import run
-import numpy as np
+import numpy as np # type: ignore
 from bit.modules.input_parsing import (get_input_reads_dict_from_dir,
                                        get_input_reads_dict_from_paths)
 from bit.modules.general import (report_message,
@@ -11,7 +10,8 @@ from bit.modules.general import (report_message,
                        get_package_path,
                        color_text,
                        log_command_run)
-from bit.modules.snakemake import build_snakemake_cmd, run_snakemake as run_snakemake_cmd
+from bit.modules.snakemake import (build_snakemake_cmd, run_snakemake as run_snakemake_cmd, known_env_path,
+                                   create_known_env)
 import sys
 import platform
 
@@ -81,9 +81,8 @@ class RunConfig:
 
 def check_conda_env(config):
 
-    conda_env_area = os.path.expandvars("${CONDA_PREFIX}/envs")
-    conda_env = f"bit-assemble"
-    conda_env_path = f"{conda_env_area}/{conda_env}"
+    conda_env = "bit-assemble"
+    conda_env_path = known_env_path(conda_env)
     if sys.platform.startswith("linux"):
         yaml_path = str(get_package_path("smk/envs/assemble.yaml"))
     elif sys.platform.startswith("darwin"):
@@ -105,18 +104,7 @@ def check_conda_env(config):
         from bit.modules.connectivity import require_internet, known_path_env_note
         require_internet(conda_env_urls([yaml_path]), what=None,
                          env_note=known_path_env_note(conda_env, yaml_path, conda_env_path))
-        try:
-            report_message(f"Creating conda environment for bit-assemble at {conda_env_path}...")
-            print("")
-            run(["conda", "env", "create", "--file", yaml_path, "-p", conda_env_path])
-            report_message("Conda environment created successfully!\nMoving on :)\n", "green")
-            print("")
-        except Exception as e:
-            message = f"Failed to create conda environment for bit-assemble at {conda_env_path}."
-            report_message(message, "red")
-            report_message("Please check the error below:")
-            print("\n" + str(e) + "\n")
-            exit(1)
+        create_known_env(conda_env, yaml_path, conda_env_path)
 
     config.conda_env = conda_env_path   # the path, so activation works wherever the bit environment lives
     return config

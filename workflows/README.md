@@ -26,7 +26,7 @@ bit run-wf amplicon -r reads-dir/ --target-region 16S
 
 The reference databases these use are kept in one directory, set once with `bit data locations set` (see [Reference databases](#reference-databases)).
 
-Everything a run writes goes in its output directory (`-o`, by default `<workflow>-outputs/`). Along with the results, that holds:
+Everything a run writes goes in its output directory (`-o`, by default `<workflow>-outputs/`). Along with the results, that holds a `run-info/` subdirectory with:
 
 - `config.yaml` – every setting the run used
 - `command-execution-info.txt` – the command as it was entered
@@ -42,7 +42,7 @@ The programs each workflow uses are installed as conda environments the first ti
 - Adding `-H` shows every setting the workflow has available
 
 ### Config files
-Settings can also be given in a yaml file with `-c`, e.g., the `config.yaml` written by a previous run. Anything given on the command-line takes precedence over the file, and the file over the defaults, e.g.:
+Settings can also be given in a yaml file with `-c`, e.g., the `run-info/config.yaml` written by a previous run. Anything given on the command-line takes precedence over the file, and the file over the defaults, e.g.:
 
 ```bash
 bit run-wf metagenomics -c previous-run/config.yaml -o new-run/ --skip-binning

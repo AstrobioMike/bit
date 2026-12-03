@@ -3,6 +3,7 @@ channels:
     - conda-forge
     - bioconda
     - astrobiomike
+    - nodefaults
 dependencies:
     - kofamscan=1.3.0
     - hmmer=3.4

@@ -44,8 +44,8 @@ filtered_fastqc_dir = fastqc_out_dir + "filtered-fastqc/"
 trimmed_reads_dir = "trimmed-reads/"
 filtered_reads_dir = "filtered-reads/"
 final_outputs_dir = "final-outputs/"
-logs_dir = "logs/"
-benchmarks_dir = "benchmarks/"
+logs_dir = run_info_dir + "logs/"
+benchmarks_dir = run_info_dir + "benchmarks/"
 
 dirs_to_create = [fastqc_out_dir, raw_fastqc_dir, filtered_fastqc_dir, filtered_reads_dir, final_outputs_dir, logs_dir, benchmarks_dir]
 if trim_primers:

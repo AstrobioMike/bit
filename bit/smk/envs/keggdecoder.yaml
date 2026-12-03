@@ -1,6 +1,7 @@
 name: keggdecoder
 channels:
     - conda-forge
+    - nodefaults
 dependencies:
     - python=3.7
     - pip

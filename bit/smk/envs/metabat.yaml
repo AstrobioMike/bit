@@ -2,5 +2,6 @@ name: metabat
 channels:
     - conda-forge
     - bioconda
+    - nodefaults
 dependencies:
     - metabat2=2.18

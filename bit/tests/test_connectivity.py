@@ -430,9 +430,11 @@ def test_a_first_run_checks_the_conda_channels(setup, snakemake, conda_defaults,
     assert "The internet is reachable, but conda.anaconda.org isn't answering right now" in out
     assert "You can try again later, or run this from a machine or network that can access the site(s)." in out
     assert "reference database" not in out            # none is missing
-    # how the environments could be created from another machine sharing this filesystem
-    assert ("The conda environments this needs (classify-seqs) aren't set up yet. If this machine shares its "
-            "filesystem with one that can access the site(s), running the same command there creates them.") in out
+    # bit sets up classify-seqs' environment itself under a known name, so it says where one installed by hand would go
+    assert ("The conda environment this needs (bit-classify-seqs) isn't set up yet. If you can get it there yourself, "
+            f"you could use or match its yaml ({env_file('classify-seqs.yaml')}) and install it here: "
+            f"{smk.known_env_path('bit-classify-seqs')}") in out
+    assert "The conda environments this needs" not in out    # no environment of snakemake's own is missing
     assert "--conda-create-envs-only" not in out      # classify-seqs takes no snakemake pass-through
     assert "https://conda.anaconda.org" in asked
     snakemake.assert_not_called()
@@ -472,7 +474,7 @@ def test_assemble_says_how_to_bring_its_environment_from_another_machine(monkeyp
     monkeypatch.setenv("CONDA_PREFIX", str(tmp_path / "conda"))
     monkeypatch.setattr(smk, "_conda_channel_settings", lambda: (smk.CONDA_CHANNEL_ALIAS, {}))
     created = []
-    monkeypatch.setattr(assemble, "run", lambda cmd, *a, **k: created.append(cmd))
+    monkeypatch.setattr(smk, "run", lambda cmd, *a, **k: created.append(cmd))
     answering(monkeypatch, nothing=True)
     with pytest.raises(SystemExit):
         assemble.check_conda_env(SimpleNamespace(dry_run=False))
@@ -539,9 +541,82 @@ def test_a_dry_run_checks_nothing_and_says_what_would_need_the_internet(setup, s
     assert asked == []
     assert "DRY-RUN COMPLETE!" in out
     assert f"These reference databases would be set up first in {tmp_path / 'dbs'}/: tax-db" in out
-    assert "These conda environments would be created first: classify-seqs" in out
+    assert "These conda environments would be created first: bit-classify-seqs" in out
     assert "The run would need the internet, to download from: github.com and conda.anaconda.org" in out
     setup.assert_not_called()
+
+
+@patch("bit.modules.workflows.create_known_env")
+@patch("bit.modules.workflows.run_snakemake")
+@patch("bit.modules.ref_dbs.setup")
+def test_environments_bit_sets_up_itself_are_created_at_their_known_path(setup, snakemake, create, conda_defaults,
+                                                                         monkeypatch, tmp_path, genomes_dir, capsys):
+    monkeypatch.setenv("CONDA_PREFIX", str(tmp_path / "bit"))
+    set_up_dbs(tmp_path / "dbs", ["tax-db"])
+    given = ("classify-seqs", "-f", str(genomes_dir), "-d", str(tmp_path / "dbs"), "-o", str(tmp_path / "out"))
+    known_path = f"{tmp_path / 'bit'}/envs/bit-classify-seqs"
+
+    # offline, with one environment bit sets up itself and one snakemake does: each said, nothing created
+    answering(monkeypatch, nothing=True)
+    with planned(env_file("classify-seqs.yaml"), env_file("qc.yaml")), pytest.raises(SystemExit):
+        run_cli(monkeypatch, *given)
+    out = said(capsys)
+    assert f"install it here: {known_path}" in out
+    assert "The conda environments this needs (qc) aren't set up yet." in out
+    create.assert_not_called()
+    snakemake.assert_not_called()
+
+    # online: bit creates its own one at the known path before snakemake starts (and leaves the other to snakemake)
+    answering(monkeypatch)
+    with planned(env_file("classify-seqs.yaml"), env_file("qc.yaml")):
+        run_cli(monkeypatch, *given)
+    create.assert_called_once_with("bit-classify-seqs", env_file("classify-seqs.yaml"), known_path)
+    snakemake.assert_called_once()
+
+    # a dry run creates nothing
+    create.reset_mock()
+    with planned(env_file("classify-seqs.yaml")):
+        run_cli(monkeypatch, *given, "--dry-run")
+    assert "These conda environments would be created first: bit-classify-seqs" in said(capsys)
+    create.assert_not_called()
+
+
+@patch("bit.modules.workflows.run_snakemake")
+@patch("bit.modules.ref_dbs.setup")
+def test_the_output_directory_is_reported_as_it_was_given(setup, snakemake, monkeypatch, tmp_path, genomes_dir, capsys):
+    answering(monkeypatch, nothing=True)
+    set_up_dbs(tmp_path / "dbs", ["tax-db"])
+    monkeypatch.chdir(tmp_path)
+    with planned():
+        run_cli(monkeypatch, "classify-seqs", "-f", str(genomes_dir), "-d", str(tmp_path / "dbs"), "-o", "out")
+    out = said(capsys)
+    assert "All outputs are in: out/" in out
+    assert "tax.tsv' table" not in out                  # (no note on the outputs for classify-seqs)
+    assert (tmp_path / "out" / "run-info" / "config.yaml").is_file()
+
+
+def test_the_rules_use_a_known_path_environment_once_its_there(tmp_path):
+    from types import SimpleNamespace
+    namespace = {"SMK": "/the/smk",
+                 "workflow": SimpleNamespace(deployment_settings=SimpleNamespace(conda_prefix=tmp_path / "envs"))}
+    exec((Path(wf.get_package_path("smk")) / "rules" / "common.smk").read_text(), namespace)
+    env = namespace["env"]
+
+    # not there yet: the environment file, for snakemake to create it as usual
+    assert env("classify-seqs.yaml") == "/the/smk/envs/classify-seqs.yaml"
+    (tmp_path / "envs" / "bit-classify-seqs").mkdir(parents=True)
+    assert env("classify-seqs.yaml") == str(tmp_path / "envs" / "bit-classify-seqs")
+    # the others are always snakemake's
+    (tmp_path / "envs" / "qc").mkdir()
+    assert env("qc.yaml") == "/the/smk/envs/qc.yaml"
+    # and without a conda prefix given, the environment file
+    namespace["workflow"].deployment_settings.conda_prefix = None
+    assert env("classify-seqs.yaml") == "/the/smk/envs/classify-seqs.yaml"
+
+
+def test_known_path_environments_are_ones_the_workflows_have():
+    for env_file_name in smk.KNOWN_PATH_ENVS:
+        assert Path(env_file(env_file_name)).is_file(), env_file_name
 
 
 ############################################################
@@ -574,6 +649,19 @@ def test_conda_env_urls_follow_the_environment_files_and_the_conda_settings(monk
                         lambda: ("https://mirror.example.edu/conda", {"bioconda": "https://bio.example.edu/channels"}))
     assert [connectivity.host(u) for u in smk.conda_env_urls([str(own)])] == \
            ["repo.example.org", "mirror.example.edu", "bio.example.edu"]
+
+    # `nodefaults` isn't a channel to reach (it keeps conda from adding those of its configuration)
+    only_url = tmp_path / "only-url.yaml"
+    only_url.write_text("channels:\n  - https://repo.example.org/pkgs\n  - nodefaults\ndependencies:\n  - x\n")
+    assert smk.conda_env_urls([str(only_url)]) == ["https://repo.example.org/pkgs"]
+
+
+def test_every_environment_file_keeps_conda_from_adding_the_channels_of_its_configuration():
+    """ (e.g. those a user added to ~/.condarc), so each is created from the channels it names, and only those """
+    import yaml # type: ignore
+    for path in sorted(Path(wf.get_package_path("smk/envs")).glob("*.yaml")):
+        channels = yaml.safe_load(path.read_text())["channels"]
+        assert channels[-1] == "nodefaults" and len(channels) > 1, path.name
 
 
 def test_every_workflow_environment_file_names_its_channels():
@@ -667,7 +755,7 @@ def test_assemble_dry_run_installs_nothing_and_says_it_would(monkeypatch, tmp_pa
     monkeypatch.setenv("CONDA_PREFIX", str(tmp_path / "bit"))
     monkeypatch.setattr(smk, "_conda_channel_settings", lambda: (smk.CONDA_CHANNEL_ALIAS, {}))
     created = []
-    monkeypatch.setattr(assemble, "run", lambda cmd, *a, **k: created.append(cmd))
+    monkeypatch.setattr(smk, "run", lambda cmd, *a, **k: created.append(cmd))
     asked = answering(monkeypatch, nothing=True)
     config = assemble.check_conda_env(SimpleNamespace(dry_run=True))
     out = said(capsys)

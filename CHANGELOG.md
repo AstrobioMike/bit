@@ -14,6 +14,14 @@
 
 -->
 
+## v2.15.1 (3-Dec-2026)
+
+### Changed
+- DIAMOND pinned to 2.2 in the classify-seqs conda environment (since osx-64 support stopped at 2.2.6)
+
+
+---
+
 ## v2.15.0 (27-Nov-2026)
 
 ### Added

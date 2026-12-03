@@ -2,6 +2,7 @@ name: bit-assemble
 channels:
     - conda-forge
     - bioconda
+    - nodefaults
 dependencies:
     - fastp=1
     - bbmap<40
