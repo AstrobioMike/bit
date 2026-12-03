@@ -11,7 +11,7 @@
 #   tax_gene_tables        {ID: the table of its genes' labels to write}, or None for no gene tables
 #   tax_whole_inputs       True to label each input as a whole (e.g. a genome: all its k-mers and genes together,
 #                          one row named by the input), False to label each of its sequences
-#   tax_genes_after_kmers  (with tax_whole_inputs) True to call genes (prodigal) only for the inputs their k-mers
+#   tax_genes_after_kmers  (with tax_whole_inputs) True to call genes (bit.modules.gene_calling) only for the inputs their k-mers
 #                          didn't label, rather than taking them from tax_genes_path for all of them
 #   tax_work_dir           where the intermediate files go
 #   tax_intermediate(path) how intermediate files are kept (e.g. temp())
@@ -135,16 +135,13 @@ rule tax_kmer_step:
         )
 
 
-# genes (prodigal, named <input>__<gene>) of only the inputs the k-mers didn't label, several at a time
+# genes (named <input>__<gene>) of only the inputs the k-mers didn't label, each called as a whole genome (trained on
+# itself, or in metagenomic mode when it's too small to train on: bit.modules.gene_calling), several at a time
 if tax_genes_after_kmers:
 
     rule tax_genes_of_undecided:
-        conda:
-            env("classify-seqs.yaml")
         input:
             tax_work_dir + "tax-undecided.tsv"
-        params:
-            tmp_dir = tax_work_dir + "undecided-genes-tmp/"
         output:
             tax_intermediate(tax_work_dir + "tax-genes-to-search.faa")
         threads:
@@ -155,17 +152,10 @@ if tax_genes_after_kmers:
             logs_dir + "tax-genes-of-undecided.log"
         benchmark:
             benchmarks_dir + "tax_genes_of_undecided-benchmarks.tsv"
-        shell:
-            r"""
-            rm -rf {params.tmp_dir} && mkdir -p {params.tmp_dir}
-            : > {log}
-            tr '\t\n' '\000\000' < {input} | xargs -0 -r -n 2 -P {threads} sh -c                 'prodigal -p meta -q -i "$1" -a {params.tmp_dir}"$0".faa -o /dev/null 2>> {log}'
-            : > {output}
-            cut -f 1 {input} | while read -r name; do
-                sed "s/^>\([^ ]*\).*/>${{name}}__\1/; s/\*$//" {params.tmp_dir}"$name".faa >> {output}
-            done
-            rm -rf {params.tmp_dir}
-            """
+        run:
+            from bit.modules.gene_calling import call_genome_genes, read_genomes_table
+            with open(log[0], "w") as log_file:
+                call_genome_genes(read_genomes_table(input[0]), output[0], threads = threads, log = log_file)
 
 
 # each sequence's label: from its k-mers, or else from its genes' protein hits

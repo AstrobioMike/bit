@@ -18,7 +18,7 @@
 
 ### Changed
 - DIAMOND pinned to 2.2 in the classify-seqs conda environment (since osx-64 support stopped at 2.2.6)
-
+- all places that used prodigal now use pyrodigal
 
 ---
 

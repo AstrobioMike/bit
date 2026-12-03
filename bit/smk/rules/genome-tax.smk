@@ -82,16 +82,13 @@ for _run in tax_db_genome_runs:
                 min_containment = config["genome_min_containment"], whole_inputs = True,
             )
 
-    # genes (prodigal, named <genome>__<gene>) of only those genomes, several at a time
+    # genes (named <genome>__<gene>) of only those genomes, each called as a whole genome (trained on itself, or in
+    # metagenomic mode when it's too small to train on: bit.modules.gene_calling), several at a time
     rule:
         name:
             _run["name"] + "_genes"
-        conda:
-            env("classify-seqs.yaml")
         input:
             _run["work_dir"] + "undecided.tsv"
-        params:
-            tmp_dir = _run["work_dir"] + "genes-tmp/"
         output:
             temp(_run["work_dir"] + "genes-to-search.faa")
         threads:
@@ -102,17 +99,10 @@ for _run in tax_db_genome_runs:
             _run["log"].replace(".log", "-genes.log")
         benchmark:
             _run["benchmark"] + "-genes.tsv"
-        shell:
-            r"""
-            rm -rf {params.tmp_dir} && mkdir -p {params.tmp_dir}
-            : > {log}
-            tr '\t\n' '\000\000' < {input} | xargs -0 -r -n 2 -P {threads} sh -c 'prodigal -q -c -p meta -i "$1" -a {params.tmp_dir}"$0".faa > /dev/null 2>> {log}'
-            : > {output}
-            cut -f 1 {input} | while read -r name; do
-                sed "s/^>\([^ ]*\).*/>${{name}}__\1/; s/\*$//" {params.tmp_dir}"$name".faa >> {output}
-            done
-            rm -rf {params.tmp_dir}
-            """
+        run:
+            from bit.modules.gene_calling import call_genome_genes, read_genomes_table
+            with open(log[0], "w") as log_file:
+                call_genome_genes(read_genomes_table(input[0]), output[0], threads = threads, log = log_file)
 
     rule:
         name:

@@ -113,7 +113,7 @@ An assembly-based workflow for short-read metagenomes, through to combined taxon
   - [fastqc](https://www.bioinformatics.babraham.ac.uk/projects/fastqc/)/[multiqc](https://multiqc.info/) for read-quality assessment and summarization
   - [bbduk](https://jgi.doe.gov/data-and-tools/software-tools/bbtools/bb-tools-user-guide/bbduk-guide/) for read quality-filtering and trimming
   - [megahit](https://github.com/voutcn/megahit) for assembly
-  - [prodigal](https://github.com/hyattpd/Prodigal) for gene prediction
+  - [pyrodigal](https://github.com/althonos/pyrodigal) for gene prediction (Prodigal's, run within bit)
   - [bowtie2](https://github.com/BenLangmead/bowtie2) for read mapping, and `bit cov-stats` for coverages
   - [KOFamScan](https://github.com/takaram/kofam_scan) for functional annotation
   - taxonomic classification of genes and contigs
@@ -251,7 +251,7 @@ The full outputs of the programs run are removed once the table is made unless `
 ## classify-seqs
 Assigns taxonomy to each sequence in one or more fasta files, e.g. assembled contigs, or high-quality long reads such as PacBio HiFi. The reference ([bit-tax-db](https://github.com/AstrobioMike/bit-tax-db), `bit data get tax-db`) holds GTDB bacteria and archaea and NCBI eukaryotes and viruses.
 
-  - [prodigal](https://github.com/hyattpd/Prodigal) for gene prediction
+  - [pyrodigal](https://github.com/althonos/pyrodigal) for gene prediction (Prodigal's, run within bit): in metagenomic mode for sequences, and with `--genomes` trained on each genome (in metagenomic mode for one with less than 100 kb to train on, as Prodigal recommends)
   - [DIAMOND](https://github.com/bbuchfink/diamond) for searching the genes against the reference proteins (one search for all inputs)
   - [sourmash](https://sourmash.readthedocs.io/) for sampling each sequence's k-mers (k=31), compared against those of the reference genomes
 

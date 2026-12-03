@@ -42,6 +42,7 @@ requirements:
     - pip
     - pyarrow=24
     - pybedtools
+    - pyrodigal=3
     - pytest
     - pytest-cov
     - python=3.12

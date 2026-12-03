@@ -473,37 +473,35 @@ rule KO_annotation:
         """
 
 
+# genes as `prodigal -c -p meta` calls them (via pyrodigal: bit.modules.gene_calling), the proteins (without prodigal's
+# "*" stop characters), the genes' nucleotides (both without line wraps) and a GFF, the contigs spread across the threads
 rule call_genes:
-    conda:
-        env("prodigal.yaml")
     input:
         assembly = assemblies_dir + "{ID}-assembly.fasta"
     output:
         AA = genes_dir + "{ID}-genes.faa",
         nt = genes_dir + "{ID}-genes.fasta",
         gff = genes_dir + "{ID}-genes.gff"
+    threads:
+        config["threads"]
+    resources:
+        cpus = config["threads"]
     log:
-        logs_dir + "{ID}-prodigal.log"
+        logs_dir + "{ID}-call-genes.log"
     benchmark:
         benchmarks_dir + "call_genes-{ID}-benchmarks.tsv"
-    shell:
-        r"""
-        # only running if assembly produced any contigs
-        if [ -s {input.assembly} ]; then
-
-            prodigal -q -c -p meta -a {output.AA} -d {output.nt} -f gff -o {output.gff} -i {input.assembly} > {log} 2>&1
-
-            # removing line-wraps
-            bit fasta remove-wraps {output.AA} -o {output.AA}.tmp && mv {output.AA}.tmp {output.AA}
-            bit fasta remove-wraps {output.nt} -o {output.nt}.tmp && mv {output.nt}.tmp {output.nt}
-
-        else
-
-            touch {output}
-            printf "Gene-calling not performed because the assembly didn't produce anything.\n" > {log}
-
-        fi
-        """
+    run:
+        from bit.modules.gene_calling import call_genes
+        with open(log[0], "w") as log_file:
+            # (only when the assembly produced any contigs; empty files otherwise)
+            if os.path.getsize(input.assembly) > 0:
+                num_genes = call_genes(input.assembly, output.AA, threads = threads, closed = True,
+                                       genes_out = output.nt, gff_out = output.gff, wrap = False)
+                log_file.write(f"{wildcards.ID}: {num_genes} genes (metagenomic mode, closed ends)\n")
+            else:
+                for path in output:
+                    open(path, "w").close()
+                log_file.write("Gene-calling not performed because the assembly didn't produce anything.\n")
 
 
 rule summarize_assemblies:

@@ -82,23 +82,23 @@ onsuccess:
     combine_benchmarks()
 
 
-# genes are called as for a metagenome (an empty file for an input without sequences)
+# genes are called as for a metagenome (prodigal's metagenomic mode, via pyrodigal: bit.modules.gene_calling), the
+# input's sequences spread across the threads (an empty file for an input without sequences)
 rule call_genes:
-    conda:
-        env("classify-seqs.yaml")
     input:
         lambda wildcards: fastas[wildcards.ID]
     output:
         intermediate(work_dir + "{ID}-genes.faa")
+    threads:
+        config["threads"]
+    resources:
+        cpus = config["threads"]
     log:
         logs_dir + "{ID}-call-genes.log"
     benchmark:
         benchmarks_dir + "call_genes-{ID}-benchmarks.tsv"
-    shell:
-        """
-        if [ -s {input} ]; then
-            prodigal -p meta -q -i {input} -a {output} -o /dev/null > {log} 2>&1
-        else
-            touch {output}
-        fi
-        """
+    run:
+        from bit.modules.gene_calling import call_genes
+        num_genes = call_genes(input[0], output[0], threads = threads)
+        with open(log[0], "w") as log_file:
+            log_file.write(f"{wildcards.ID}: {num_genes} genes (metagenomic mode)\n")

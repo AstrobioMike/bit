@@ -4,6 +4,5 @@ channels:
     - bioconda
     - nodefaults
 dependencies:
-    - prodigal=2.6.3
     - diamond=2.2
     - sourmash=4.9.4

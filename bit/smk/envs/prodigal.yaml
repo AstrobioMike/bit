@@ -1,9 +1,0 @@
-name: prodigal
-channels:
-    - conda-forge
-    - bioconda
-    - astrobiomike
-    - nodefaults
-dependencies:
-    - prodigal=2.6.3
-    - bit=2.14.1

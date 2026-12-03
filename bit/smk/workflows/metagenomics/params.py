@@ -5,7 +5,7 @@ from bit.smk.workflows.magrec.params import binning_params, binning_ref_dbs
 
 DESCRIPTION = """
     This is an assembly-based metagenomics workflow for short-read Illumina data. It does quality
-    trimming/filtering (bbduk), assembly of each sample (megahit), gene-calling (prodigal),
+    trimming/filtering (bbduk), assembly of each sample (megahit), gene-calling (pyrodigal),
     functional annotation (KOFamScan), taxonomic classification of genes and contigs, read-mapping
     and coverage (bowtie2, bit cov-stats), and by default binning and MAG recovery (metabat2,
     checkm2, GTDB-Tk, KEGG-Decoder; the same steps as `bit run-wf magrec`). With --binning-only
@@ -53,7 +53,6 @@ SHARED_FILES = (
     "envs/mapping.yaml",
     "envs/megahit.yaml",
     "envs/metabat.yaml",
-    "envs/prodigal.yaml",
     "envs/qc.yaml",
 )
 
