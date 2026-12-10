@@ -14,6 +14,18 @@
 
 -->
 
+## v2.15.2 (10-Dec-2026)
+
+### Added
+- `bit find-overrep-seqs`
+  - `--no-discovery` to only count the sequences given with `--seqs-to-count`, without searching for overrepresented sequences
+
+### Changed
+- `bit find-overrep-seqs`
+  - efficiency improvements, much faster on reads with many repeats now
+
+---
+
 ## v2.15.1 (3-Dec-2026)
 
 ### Changed

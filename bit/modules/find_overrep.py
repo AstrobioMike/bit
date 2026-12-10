@@ -45,6 +45,9 @@ prep puts them in reads in either orientation, and counts are reported per read 
      near-copies of a far more common one are left out of what's reported. Each is reported
      in the orientation it's most often in, in the read file it's most common in.
 
+Sequences given to count are counted in step 4 too; with the search off (`discover=False`),
+steps 1-3 are skipped and only those are counted.
+
 The per-read loops (reading, trimming, k-mer counting, gathering reads around seeds, and
 placing found sequences in reads) run in bit's compiled core (rust/, as bit._native);
 deciding what's found stays here.
@@ -55,6 +58,7 @@ import sys
 import math
 import threading
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np # type: ignore
@@ -63,7 +67,8 @@ import edlib # type: ignore
 from bit import _native as native
 from bit.modules.general import (check_if_output_dir_exists,
                                  linguistic_complexity,
-                                 log_command_run)
+                                 log_command_run,
+                                 spinner)
 
 
 DEFAULT_K = 11
@@ -177,6 +182,19 @@ def seq_to_code(seq):
 
 
 ### progress ###
+
+def no_spinner(in_progress_msg, complete_msg):
+    """for work between passes over the reads, with nothing shown (see with_spinner)"""
+    return nullcontext()
+
+
+def with_spinner(in_progress_msg, complete_msg):
+    """
+    For work between passes over the reads (so with no progress bar to show), which can take
+    a while with a great many sequences: a spinner while it runs, as elsewhere in bit.
+    """
+    return spinner(in_progress_msg, complete_msg, indent="      ")
+
 
 def quietly(desc, fn, *args, **kwargs):
     """runs a pass over the reads with no progress shown (`desc` unused)"""
@@ -407,25 +425,37 @@ def extend_by_reads(contexts, k, max_len):
     Reads disagreeing with a chosen base are dropped from then on, so reads that only share
     the seed k-mer by chance (common at small k in a big genome) fall away quickly.
     """
-    active = list(contexts)
+    # the bases after the seed, a row per read ("\0" past a read's end), so each column is
+    # tallied at once (looping over the reads in Python took most of a run on libraries with
+    # many repeats)
+    tails = [seq[p + k:p + k + max_len] for seq, p in contexts]
+    width = max(map(len, tails), default=0)
+    if not width:
+        return ""
+    bases = np.frombuffer("".join(t.ljust(width, "\0") for t in tails).encode("latin-1"),
+                          dtype=np.uint8).reshape(len(tails), width)
+    active = np.arange(len(tails))
     out = []
-    while active and len(out) < max_len:
-        j = len(out)
-        col = Counter(seq[p + k + j] for seq, p in active if p + k + j < len(seq))
-        covering = sum(col.values())
+    while len(active) and len(out) < min(max_len, width):
+        col = bases[active, len(out)]
+        tally = np.bincount(col, minlength=256)
+        tally[0] = 0
+        covering = int(tally.sum())
         if covering < max(EXTEND_MIN_COUNT, REFINE_MIN_COVER * len(active)):
             break
-        (base, n), *rest = col.most_common(2) + [(None, 0)]
-        second = rest[0][1]
+        base = int(tally.argmax())
+        n = int(tally[base])
+        tally[base] = 0
+        second = int(tally.max())
         if n < REFINE_MIN_SHARE * covering or n < REFINE_MIN_RATIO * second:
             break
-        out.append(base)
-        active = [(seq, p) for seq, p in active if p + k + j < len(seq) and seq[p + k + j] == base]
+        out.append(chr(base))
+        active = active[col == base]
     return "".join(out)
 
 
 def refine_ends(extended, read_paths, adapters, k, max_len=DEFAULT_MAX_LEN, run=quietly, desc="",
-                max_reads=0):
+                max_reads=0, busy=no_spinner):
     """
     Extends each sequence's ends further where the reads holding its end k-mers support it
     (see extend_by_reads). K-mer counts stop where a small k-mer's other occurrences (e.g.,
@@ -438,12 +468,14 @@ def refine_ends(extended, read_paths, adapters, k, max_len=DEFAULT_MAX_LEN, run=
         seeds.append(revcomp(cons[:k]))
     contexts = run(desc, native.collect_contexts, [str(p) for p in read_paths], k, seeds,
                    MAX_CONTEXTS, _adapter_list(adapters), max_reads=max_reads)
-    for i, f in enumerate(extended):
-        cons = f["consensus"]
-        room = max(0, max_len - len(cons))
-        right = extend_by_reads(contexts[2 * i], k, room)
-        left = extend_by_reads(contexts[2 * i + 1], k, max(0, room - len(right)))
-        f["consensus"] = revcomp(left) + cons + right
+    with busy(f"Extending the {len(extended):,} candidate sequence(s)...",
+              f"Extended the {len(extended):,} candidate sequence(s)"):
+        for i, f in enumerate(extended):
+            cons = f["consensus"]
+            room = max(0, max_len - len(cons))
+            right = extend_by_reads(contexts[2 * i], k, room)
+            left = extend_by_reads(contexts[2 * i + 1], k, max(0, room - len(right)))
+            f["consensus"] = revcomp(left) + cons + right
     return extended
 
 
@@ -618,10 +650,13 @@ def Matcher(seqs, max_diff, min_read_len=MIN_PARTIAL_LEN, groups=None, min_overl
     any in full isn't counted as within or overlapping others, one within any isn't counted
     as overlapping others, one only overlapping counts for its longest overlap, and one only
     within (or overlapping) found sequences counts for the shortest (e.g., a primer missing a
-    few bases, not the dimer that also holds it). A q-gram prefilter rules most
-    out first, with q chosen so a sequence within its allowed edits must share an exact
-    q-mer with the read (pigeonhole), so it can't cause a miss (`.hits(read, False)` skips
-    it, for checking). `.count_in_reads(...)` counts over read files (see count_in_reads).
+    few bases, not the dimer that also holds it). So a read is checked for holding each in
+    full first, for being within one only if it holds none, and for overlapping an end only
+    failing both. Prefilters rule most sequences out before aligning: within its allowed
+    edits, a sequence cut into one more piece than its edits has a piece in the read as is,
+    and likewise a read within a sequence, or an overlap (pigeonhole), so they can't cause a
+    miss (`.hits(read, False)` skips them, for checking). `.count_in_reads(...)` counts
+    over read files (see count_in_reads).
     `groups`, if given, is which sequence each of `seqs` counts as (e.g., the variants of a
     degenerate primer as one), and results are indexed by those.
     """
@@ -722,7 +757,7 @@ def load_seqs_to_count(path):
 def find_overrep(read_paths, k=DEFAULT_K, min_perc=DEFAULT_MIN_PERC, min_fold=DEFAULT_MIN_FOLD,
                  max_diff=DEFAULT_MAX_DIFF, max_len=DEFAULT_MAX_LEN, adapters=None, jobs=None,
                  max_reads_for_discovery=DEFAULT_MAX_READS_FOR_DISCOVERY, seqs_to_count=None, end_overlaps=True,
-                 verbose=False):
+                 discover=True, verbose=False):
     """
     Finds and counts overrepresented sequences in reads (see module notes). Returns a dict
     with the found sequences, the adapters used (built-in and given), and the
@@ -731,50 +766,59 @@ def find_overrep(read_paths, k=DEFAULT_K, min_perc=DEFAULT_MIN_PERC, min_fold=DE
     first `max_reads_for_discovery` reads of each file (0: all) are used to find the sequences;
     counting them (the last pass) always uses all reads. `seqs_to_count` ({name: sequence},
     IUPAC codes allowed) are counted too, and always reported, before what's found; a found
-    sequence that's just a variant of one of them is left out for it. With
+    sequence that's just a variant of one of them is left out for it. With `discover` off,
+    nothing is searched for (no passes 1-3): only the `seqs_to_count`, which are then needed,
+    are counted. With
     `verbose`, each pass over the reads shows a progress bar, and what was found along the way
     is printed. Problems
     with the read files (not fasta/fastq, a record cut short, pairs out of step) raise
     ValueError, and ones reading them OSError.
     """
     min_frac = min_perc / 100
+    if not discover and not seqs_to_count:
+        raise ValueError("With the search for overrepresented sequences off, sequences to count need to be given.")
     if jobs:
         native.set_threads(jobs)
     adapters = dict(BUILTIN_ADAPTERS) if adapters is None else dict(adapters)
     run = with_progress_bar(read_paths) if verbose else quietly
     say = print if verbose else (lambda *a, **kw: None)
+    busy = with_spinner if verbose else no_spinner
 
-    # first, the k-mers of the raw reads, which error variants are judged against
-    n_disc = max_reads_for_discovery
-    raw = KmerCounts(read_paths, k, run=run, desc="Counting k-mers (pass 1 of 4)...", max_reads=n_disc)
-    raw_both, rc_all, _ = raw.canonical()
+    candidates, kept = [], []
+    if discover:
+        # first, the k-mers of the raw reads, which error variants are judged against
+        n_disc = max_reads_for_discovery
+        raw = KmerCounts(read_paths, k, run=run, desc="Counting k-mers (pass 1 of 4)...", max_reads=n_disc)
+        raw_both, rc_all, _ = raw.canonical()
 
-    # then counting again with adapter read-through trimmed off
-    counts = KmerCounts(read_paths, k, adapters, run=run,
-                        desc="Counting k-mers excluding adapters (pass 2 of 4)...", max_reads=n_disc)
-    candidates, both = find_candidates(counts, min_frac, min_fold, error_ref=raw_both)
-    del raw, counts
-    say(f"      {len(candidates):,} candidate seed k-mers identified\n")
+        # then counting again with adapter read-through trimmed off
+        counts = KmerCounts(read_paths, k, adapters, run=run,
+                            desc="Counting k-mers excluding adapters (pass 2 of 4)...", max_reads=n_disc)
+        candidates, both = find_candidates(counts, min_frac, min_fold, error_ref=raw_both)
+        del raw, counts
+        say(f"      {len(candidates):,} candidate seed k-mers identified\n")
 
-    extended = refine_ends(extend_all(candidates, both, rc_all, k, max_len), read_paths, adapters, k,
-                           max_len, run=run, desc="Extending candidates using the reads that hold them (pass 3 of 4)...",
-                           max_reads=n_disc)
+        extended = refine_ends(extend_all(candidates, both, rc_all, k, max_len), read_paths, adapters, k,
+                               max_len, run=run, desc="Extending candidates using the reads that hold them (pass 3 of 4)...",
+                               max_reads=n_disc, busy=busy)
 
-    inserts = []
-    for f in extended:
-        left, right, _ = adapter_cuts(f["consensus"], adapters)
-        insert = f["consensus"][left:right]
-        if len(insert) < max(MIN_INSERT_LEN, k):
-            continue
-        f.update(insert=insert)
-        inserts.append(f)
-    kept = collapse(inserts, max_diff, adapters)
-    # one orientation for each while sorting things out (whichever strand sorts first); each is
-    # turned to how it's most often seen in reads at the end (orient_as_most_seen)
-    for f in kept:
-        f["insert"] = min(f["insert"], revcomp(f["insert"]))
-        f["low_complexity"] = low_complexity(f["insert"])
-        f["given"] = False
+        with busy(f"Comparing the {len(extended):,} extended sequence(s) to each other...",
+                  f"Compared the {len(extended):,} extended sequence(s) to each other"):
+            inserts = []
+            for f in extended:
+                left, right, _ = adapter_cuts(f["consensus"], adapters)
+                insert = f["consensus"][left:right]
+                if len(insert) < max(MIN_INSERT_LEN, k):
+                    continue
+                f.update(insert=insert)
+                inserts.append(f)
+            kept = collapse(inserts, max_diff, adapters)
+        # one orientation for each while sorting things out (whichever strand sorts first); each is
+        # turned to how it's most often seen in reads at the end (orient_as_most_seen)
+        for f in kept:
+            f["insert"] = min(f["insert"], revcomp(f["insert"]))
+            f["low_complexity"] = low_complexity(f["insert"])
+            f["given"] = False
 
     # sequences given to count: a found one that's just a variant of one (e.g., the same
     # primer) is left out for it
@@ -797,11 +841,15 @@ def find_overrep(read_paths, k=DEFAULT_K, min_perc=DEFAULT_MIN_PERC, min_fold=DE
         for v in f.get("variants", [f["insert"]]):
             seqs.append(v)
             groups.append(i)
-    what = f"the {n_found:,} determined overrepresented sequence(s)"
-    if given:
-        what += f" and {len(given):,} given sequence(s)"
+    if discover:
+        what = f"the {n_found:,} determined overrepresented sequence(s)"
+        if given:
+            what += f" and {len(given):,} given sequence(s)"
+        desc = f"Counting {what} across all reads (pass 4 of 4)..."
+    else:
+        desc = f"Counting the {len(given):,} given sequence(s) across all reads..."
     tallies, pairs = count_in_reads(read_paths, seqs, adapters, max_diff, groups=groups,
-                                    end_overlaps=end_overlaps, run=run, desc=f"Counting {what} across all reads (pass 4 of 4)...")
+                                    end_overlaps=end_overlaps, run=run, desc=desc)
 
     # ordered by how many reads hold them, leaving out any too rare once counted (a seed's
     # count can't be fully trusted to carry over to its extended sequence)
@@ -831,7 +879,7 @@ def find_overrep(read_paths, k=DEFAULT_K, min_perc=DEFAULT_MIN_PERC, min_fold=DE
         orient_as_most_seen(i, kept[i], tallies)
     order = given_order + order
     return dict(found=kept, order=order, adapters=adapters,
-                tallies=tallies, pairs=pairs, k=k, n_candidates=len(candidates))
+                tallies=tallies, pairs=pairs, k=k, n_candidates=len(candidates), discover=discover)
 
 
 def _within_any(s, t, max_diff):
@@ -895,8 +943,10 @@ def _pct(n, d, places=3):
 def summary_lines(result):
     """the summary, as printed (indented) and written to summary.txt; blank lines between blocks"""
     n_given = sum(result["found"][i]["given"] for i in result["order"])
-    what = "a found or given sequence" if n_given else "a found sequence"
-    rows = [("Overrepresented sequences found:", f"{len(result['order']) - n_given:,}")]
+    searched = result.get("discover", True)
+    what = "a found sequence" if not n_given else "a found or given sequence" if searched else "a given sequence"
+    rows = [("Overrepresented sequences found:",
+             f"{len(result['order']) - n_given:,}" if searched else "not searched for")]
     if n_given:
         rows.append(("Given sequences counted:", f"{n_given:,}"))
     for lab, t in result["tallies"].items():

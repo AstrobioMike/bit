@@ -1,4 +1,5 @@
 import random
+from collections import Counter
 import numpy as np
 import pytest # type: ignore
 from bit.modules.find_overrep import (BUILTIN_ADAPTERS,
@@ -264,6 +265,68 @@ def test_matcher_prefilter_keeps_what_hits_finds():
     # 5% error rate are within 10% edits, as found with the prefilter off too, and 6 more
     # overlap a read's end by 20+ bases)
     assert (hit_no_overlaps, hit) == (62, 68)
+
+
+def test_matcher_prefilter_with_repeats_and_long_sequences():
+    # what the prefilters and the order of checking (in full, then within, then end overlaps)
+    # leave is what trying every sequence every way gives, on tandem repeats, sequences longer
+    # than reads, degenerate groups and reads with Ns
+    rng = random.Random(21)
+    seqs = [(rand_seq(u, rng) * 300)[:n] for u, n in ((2, 40), (3, 150), (7, 300), (31, 220), (171, 300))]
+    seqs += [rand_seq(n, rng) for n in (12, 19, 20, 33, 90, 150, 300)]
+    variants = expand_degenerate("GTGYCAGCMGCCGCGGTAA")
+    groups = list(range(len(seqs))) + [len(seqs)] * len(variants)
+    seqs += variants
+    reads = []
+    for s in seqs:
+        for _ in range(12):
+            piece = mutate(s, rng, rate=rng.choice([0.0, 0.03, 0.08, 0.15]))
+            start = rng.randint(0, max(0, len(piece) - 20))
+            piece = piece[start:start + rng.randint(10, 150)]
+            read = rand_seq(rng.randint(0, 60), rng) * rng.randint(0, 1) + piece + rand_seq(rng.randint(0, 60), rng) * rng.randint(0, 1)
+            if rng.random() < 0.1:
+                at = rng.randrange(len(read))
+                read = read[:at] + "N" + read[at + 1:]
+            reads += [read[:150], revcomp(read[:150])]
+    reads += [rand_seq(rng.randint(5, 150), rng) for _ in range(100)]
+    kinds = Counter()
+    for max_diff in (0.1, 0.0, 0.25):
+        for kwargs in ({}, {"min_overlap": 0}):
+            m = Matcher(seqs, max_diff, groups=groups, **kwargs)
+            for read in reads:
+                got = m.hits(read)
+                assert got == m.hits(read, False)
+                if max_diff == 0.1 and not kwargs:
+                    kinds.update("full" if h[0] is not None else "part" for h in got.values())
+    assert kinds["full"] > 100 and kinds["part"] > 100
+
+
+def test_no_discovery(reads, tmp_path):
+    seqs = {"515F": "GTGYCAGCMGCCGCGGTAA", "p2": P2, "absent": "ACGTTGCAACGTTGCAACGT"}
+    paths = [str(p) for p in reads]
+    searched = find_overrep(paths, seqs_to_count=seqs)
+    result = find_overrep(paths, seqs_to_count=seqs, discover=False)
+    # only the given ones, counted just as when things are searched for too
+    assert [result["found"][i]["id"] for i in result["order"]] == list(seqs)
+    for lab, t in result["tallies"].items():
+        assert [t["reads_with"][i] for i in result["order"]] == \
+               [searched["tallies"][lab]["reads_with"][i] for i in searched["order"][:3]]
+    lines = summary_lines(result)
+    assert lines[0].startswith("Overrepresented sequences found:") and lines[0].endswith("not searched for")
+    assert any("holding a given sequence:" in line for line in lines)
+    with pytest.raises(ValueError, match="sequences to count need to be given"):
+        find_overrep(paths, discover=False)
+
+    fa = tmp_path / "seqs.fa"
+    fa.write_text(f">p2\n{P2}\n>absent\nACGTTGCAACGTTGCAACGT\n")
+    out = tmp_path / "cli"
+    base = ["bit", "find-overrep-seqs", "-i", paths[0], "-I", paths[1], "-o", str(out), "--no-discovery"]
+    done = run_cli_here(base + ["-s", str(fa)])
+    assert "pass 1 of 4" not in done.stdout and "Counting the 2 given sequence(s)" in done.stdout
+    rows = [line.split("\t") for line in open(out / "overrep-seqs.tsv").read().splitlines()[1:]]
+    assert [(r[0], r[-1]) for r in rows] == [("p2", "given"), ("absent", "given")]
+    refused = run_cli_here(base, check=False)
+    assert refused.returncode != 0 and "--seqs-to-count" in refused.stderr
 
 
 ### mate asymmetry ###

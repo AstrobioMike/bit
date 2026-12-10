@@ -36,6 +36,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
         Any sequences given with --seqs-to-count are counted in pass 4 too, and always reported (in the
         orientation given), with found sequences that are just variants of them left out of the outputs to avoid
         the redundancy. Passes 1-3 use up to --max-reads-for-discovery reads per file, while pass 4 always uses all reads.
+        With --no-discovery, passes 1-3 are skipped and only the sequences given with --seqs-to-count are counted.
         """
 
     description = detailed_desc if show_fine else desc
@@ -80,6 +81,13 @@ def build_parser(parent_subparsers=None, show_fine=False):
         metavar="<FILE>",
         help=("Fasta file containing known sequences you want to count in the reads (IUPAC degenerate "
               "bases allowed); these are always reported, along with any overrepresented sequences found"),
+    )
+
+    general.add_argument(
+        "--no-discovery",
+        action="store_true",
+        help=("Add this flag to only count the sequences given with --seqs-to-count, without searching "
+              "for overrepresented sequences in a de novo fashion"),
     )
 
     general.add_argument(
@@ -249,6 +257,8 @@ def main():
         parser.error("--jobs must be 1 or greater")
     if args.max_reads_for_discovery < 0:
         parser.error("--max-reads-for-discovery must be 0 or greater")
+    if args.no_discovery and not args.seqs_to_count:
+        parser.error("--no-discovery mode needs sequences to count (passed to --seqs-to-count)")
 
     from bit.modules.general import check_files_are_found, notify_premature_exit
     from bit.modules.find_overrep import setup_output_dir, write_outputs, summary_lines
@@ -271,7 +281,7 @@ def main():
     for line in summary_lines(result):
         print(f"    {line}".rstrip())
     print("\n")
-    print("    Overrepresented sequences written to:")
+    print(f"    {'Overrepresented' if result['discover'] else 'Counted'} sequences written to:")
     print(f"      {paths['seqs']}")
     print(f"      {paths['fasta']}")
     print()
@@ -293,5 +303,6 @@ def run(args, read_paths):
         max_reads_for_discovery=args.max_reads_for_discovery,
         seqs_to_count=load_seqs_to_count(args.seqs_to_count) if args.seqs_to_count else None,
         end_overlaps=not args.no_end_overlaps,
+        discover=not args.no_discovery,
         verbose=True,
     )
