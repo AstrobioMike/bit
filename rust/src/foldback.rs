@@ -611,7 +611,7 @@ fn run_filter(
     let mut failed = None;
     for b in batches {
         let b = match b {
-            Ok(b) => b,
+            Ok((b, _)) => b,
             Err(e) => {
                 failed = Some(e);
                 break;

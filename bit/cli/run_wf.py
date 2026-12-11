@@ -105,12 +105,7 @@ def add_workflow_parser(subparsers, name, show_fine=False, **parser_kwargs):
         )
     else:
         parser.set_defaults(setup_dbs_only=False)
-    general.add_argument(
-        *DETAILED_HELP_FLAGS,
-        action="store_true",
-        help="Show the detailed help, including every setting of the workflow",
-    )
-    add_help(general)
+    add_help(general, detailed="Show the detailed help, including every setting of the workflow")
     add_version_arg(general)
 
     # Run Parameters: listed only in the detailed menu (-H); in the concise one they still parse, just unlisted

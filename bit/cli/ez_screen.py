@@ -141,18 +141,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
 
     add_force(assembly_general)
 
-    assembly_general.add_argument(
-        "-h",
-        "--help",
-        action = "help",
-        help = wrap_help("Show basic help message and exit")
-    )
-
-    assembly_general.add_argument(
-        "-H",
-        "--detailed-help",
-        help = "Show detailed help, including fine-tuning parameters",
-        action = "store_true")
+    add_help(assembly_general, detailed="Show detailed help, including fine-tuning parameters")
 
     if show_fine:
         # visible fine-tuning group, with real help strings, for the detailed menu

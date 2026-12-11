@@ -1,8 +1,8 @@
 //! Reading reads in and writing them back out, for commands that pass a read file (or a pair of
 //! them) through and write out the reads kept, as they were in the input (names, comments,
-//! qualities and all; `bit filter-foldbacks`, `bit match-reads`): batches of records read on
-//! threads of their own (each mate's file on its own), records cut to a stretch, and gzipped
-//! output compressed on several threads.
+//! qualities and all; `bit filter-foldbacks`, `bit match-reads`, `bit normalize-reads`): batches
+//! of records read on threads of their own (each mate's file on its own), records cut to a
+//! stretch, and gzipped output compressed on several threads.
 
 use crate::reads::{Progress, SeqReader};
 use flate2::Compression;
@@ -62,8 +62,9 @@ pub fn name_str(raw: &[u8]) -> String {
     String::from_utf8_lossy(&line[..end]).into_owned()
 }
 
-/// batches of reads (or pairs, their names checked to match), read on a thread of their own, a
-/// batch ahead. With pairs, read 2s are read on another thread still, so the two files are
+/// batches of reads (or pairs, their names checked to match), each with about how many bytes
+/// of the input files the reads so far came from (each file's SeqReader::position() at the
+/// batch's last record, so the same every run), read on a thread of their own, a batch ahead. With pairs, read 2s are read on another thread still, so the two files are
 /// decompressed side by side (decompressing gzip is the slowest part of reading). Spent batches
 /// sent back on the returned sender are refilled in place, so the reads' buffers are reused
 /// instead of freed and allocated again for every read (that churn, and freeing each batch on
@@ -75,7 +76,7 @@ pub fn spawn_reader(
     path2: Option<String>,
     batch_size: usize,
     progress: Option<Arc<Progress>>,
-) -> io::Result<(Receiver<io::Result<Vec<Rec>>>, bool, Sender<Vec<Rec>>)> {
+) -> io::Result<(Receiver<io::Result<(Vec<Rec>, u64)>>, bool, Sender<Vec<Rec>>)> {
     let mut r1 = SeqReader::open(&path1, progress.clone())?;
     let mates = match &path2 {
         Some(p) => Some(spawn_mate_reader(SeqReader::open(p, progress.clone())?, batch_size)),
@@ -101,9 +102,11 @@ pub fn spawn_reader(
                 }
                 batch.truncate(n);
                 let done = n < batch_size;
+                let mut consumed = r1.position();
                 if let Some((mates, mates_back)) = &mates {
                     // the mate reader sends batches of batch_size until its last, shorter one
-                    let mut twos = mates.recv().unwrap_or_else(|_| Ok(Vec::new()))?;
+                    let (mut twos, at2) = mates.recv().unwrap_or_else(|_| Ok((Vec::new(), 0)))?;
+                    consumed += at2;
                     if twos.len() < batch.len() {
                         return Err(bad(format!(
                             "Read-2 file ran out before read-1 file (at read '{}').",
@@ -131,7 +134,7 @@ pub fn spawn_reader(
                 if let Some(p) = &progress {
                     p.reads.fetch_add(batch.len() as u64, Ordering::Relaxed);
                 }
-                if tx.send(Ok(batch)).is_err() || done {
+                if tx.send(Ok((batch, consumed))).is_err() || done {
                     return Ok(());
                 }
             }
@@ -144,12 +147,13 @@ pub fn spawn_reader(
 }
 
 /// read 2s, as (sequence, record) batches of batch_size, the last one shorter (empty, if the
-/// reads come out even), read on a thread of their own; batches sent back are refilled in place
+/// reads come out even), each with the file's SeqReader::position() at its last record, read
+/// on a thread of their own; batches sent back are refilled in place
 #[allow(clippy::type_complexity)]
 fn spawn_mate_reader(
     mut r2: SeqReader,
     batch_size: usize,
-) -> (Receiver<io::Result<Vec<(Vec<u8>, Vec<u8>)>>>, Sender<Vec<(Vec<u8>, Vec<u8>)>>) {
+) -> (Receiver<io::Result<(Vec<(Vec<u8>, Vec<u8>)>, u64)>>, Sender<Vec<(Vec<u8>, Vec<u8>)>>) {
     let (tx, rx) = sync_channel(2);
     let (spent_tx, spent) = channel::<Vec<(Vec<u8>, Vec<u8>)>>();
     std::thread::spawn(move || {
@@ -169,7 +173,7 @@ fn spawn_mate_reader(
                 }
                 batch.truncate(n);
                 let done = n < batch_size;
-                if tx.send(Ok(batch)).is_err() || done {
+                if tx.send(Ok((batch, r2.position()))).is_err() || done {
                     return Ok(());
                 }
             }

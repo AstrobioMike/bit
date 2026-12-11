@@ -5,6 +5,8 @@ from Bio.Align import PairwiseAligner, substitution_matrices  # type: ignore
 
 def run_aa_diff(input_query_fa, ref_faa, seq_type, output_dir, min_perc_id=30, min_perc_ref_cov=25, output_prefix=""):
 
+    from bit.modules.general import full_prefix
+    output_prefix = full_prefix(output_prefix)
     ref_record, query_record = _load_sequences(ref_faa, input_query_fa)
 
     ref_seq = str(ref_record.seq).upper().rstrip("*")

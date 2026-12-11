@@ -157,10 +157,11 @@ def test_trim_read():
     assert trim_read("ACG" + A1[2:], probes) == ("A", "illumina_truseq_r1")
     # cut off by the read end
     nextera = BUILTIN_ADAPTERS["illumina_nextera"]
-    assert trim_read(P1 + nextera[:7], probes) == (P1, "illumina_nextera")
+    assert trim_read(P1 + nextera[:8], probes) == (P1, "illumina_nextera")
+    assert trim_read(P1 + nextera[:7], probes) == (P1 + nextera[:7], None)
     assert trim_read(P1 + A1[:15], probes) == (P1, "illumina_truseq_r1")
     # too little of it to tell which (TruSeq R1 and R2 share their first 13 bases)
-    assert trim_read(P1 + A1[:7], probes) == (P1, "illumina_truseq_r1|illumina_truseq_r2")
+    assert trim_read(P1 + A1[:8], probes) == (P1, "illumina_truseq_r1|illumina_truseq_r2")
     assert trim_read(P1 + A1[:13], probes) == (P1, "illumina_truseq_r1|illumina_truseq_r2")
     # poly-G
     assert trim_read(P1 + "G" * 10, probes) == (P1, "poly-G")

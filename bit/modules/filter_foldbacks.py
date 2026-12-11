@@ -22,7 +22,7 @@ still real sequence even though the pairing isn't.
 
 Long reads (`hifi=True`, e.g., PacBio HiFi): the fold finding and cutting of `shifia --pta`
 (github.com/AstrobioMike/shifia), on the same sampled 21-mers, so the two cut reads at the same
-places. A long read can hold both arms and the unpaired middle between them (~50-400 bp in PTA
+places. A long read can hold both arms and the gap between them (~50-400 bp in PTA
 reads), so every fold is found within the read; it is cut to its longer arm, ending where that
 arm's paired stretch ends, and checked again (a read can fold more than once). As a long read is
 mostly not fold, a fold must also pair a quarter of the anchors on the read's shorter side of it,
@@ -34,7 +34,7 @@ import os
 import sys
 import threading
 
-from bit.modules.general import (check_if_output_dir_exists, color_text, log_command_run,
+from bit.modules.general import (check_if_output_dir_exists, full_prefix, color_text, log_command_run,
                                  remove_previous_outputs,
                                  notify_premature_exit)
 from bit.modules.match_reads import FastxReader
@@ -50,17 +50,10 @@ MIN_SHARED = 16
 MIN_LENGTH = 50
 
 # long reads (hifi=True): shifia's --pta settings (shifia/modules/pta.py): 21-mers, about 1 in 4
-# of them used, every fold cut however narrow its unpaired middle, pieces under 100 bp dropped
+# of them used, every fold cut however narrow the gap between its arms, pieces under 100 bp dropped
 LONG_K = 21
 LONG_DENSITY = 4
 LONG_MIN_LENGTH = 100
-
-
-def full_prefix(output_prefix):
-    """ the prefix as it goes on the file names: a '-' is added unless it already ends in '-' or '_' """
-    if output_prefix and not output_prefix.endswith(("-", "_")):
-        return output_prefix + "-"
-    return output_prefix
 
 
 def output_paths(output_dir, output_prefix="", paired=True, fastq=True):
@@ -115,17 +108,17 @@ class Counts:
     """ what was found, for the summary """
 
     FIELDS = ["reads_or_pairs_in", "foldback_pairs", "pairs_with_fold_in_a_read",
-              "pairs_with_fold_between_mates", "reads_cut_at_a_fold", "folds_cut",
+              "pairs_with_fold_between_mates", "reads_cut", "folds_cut",
               "mates_written_as_singles", "reads_dropped_short", "pairs_out", "reads_out",
               "bases_in", "bases_out"]
 
     def __init__(self, values=None, middles=None):
         for f, v in zip(self.FIELDS, values or [0] * len(self.FIELDS)):
             setattr(self, f, v)
-        self.middles = list(middles or [])    # unpaired middle of each cut read's first fold (long reads)
+        self.middles = list(middles or [])    # gap between the arms of each cut read's first fold (long reads)
 
     def middle_quartiles(self):
-        """ (25th, 50th, 75th percentile) of the unpaired middles, or None """
+        """ (25th, 50th, 75th percentile) of the gaps between the arms, or None """
         if not self.middles:
             return None
         m = sorted(self.middles)
@@ -214,12 +207,12 @@ def filter_foldbacks(read_1, read_2=None, output_dir="filter-foldbacks", output_
     return counts, paths
 
 
-SINGLE_FIELDS = ("reads_or_pairs_in", "reads_cut_at_a_fold", "folds_cut", "reads_dropped_short",
+SINGLE_FIELDS = ("reads_or_pairs_in", "reads_cut", "folds_cut", "reads_dropped_short",
                  "reads_out", "bases_in", "bases_out")
 
 
 def _write_summary(paths, counts, paired, long=False):
-    """ summary.tsv: the pair counts too with paired reads; the unpaired middles with long ones """
+    """ summary.tsv: the pair counts too with paired reads; the gaps between the arms with long ones """
     keep = SINGLE_FIELDS
     with open(paths["summary"], "w") as out:
         out.write("measure\tvalue\n")
@@ -229,4 +222,4 @@ def _write_summary(paths, counts, paired, long=False):
         q = counts.middle_quartiles() if long else None
         if q:
             for label, v in zip(("p25", "median", "p75"), q):
-                out.write(f"unpaired_middle_{label}\t{v}\n")
+                out.write(f"gap_between_arms_{label}\t{v}\n")

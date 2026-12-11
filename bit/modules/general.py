@@ -656,3 +656,10 @@ def linguistic_complexity(seq, k=3):
     observed = len({seq[i:i + k] for i in range(n - k + 1)})
     max_possible = min(n - k + 1, 4 ** k)
     return observed / max_possible
+
+
+def full_prefix(output_prefix):
+    """ an output prefix as it goes on the file names: a '-' is added unless it already ends in '-' or '_' """
+    if output_prefix and not output_prefix.endswith(("-", "_")):
+        return output_prefix + "-"
+    return output_prefix

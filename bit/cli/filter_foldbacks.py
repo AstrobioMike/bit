@@ -43,7 +43,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
         pair with either found go to foldback-mates as single reads (again, because they aren't proper pairs).
         Cut pieces under --min-length are dropped.
 
-        LONG READS (--hifi): For each read, about 1 in 4 21-mers are used as anchors. It is deterined to have fold
+        LONG READS (--hifi): For each read, about 1 in 4 21-mers are used as anchors. It is determined to have a fold
         if 5 or more anchors that appear both forward and reverse-complemented agree on where the read "turns", and those
         pairs comprise at least a quarter of the anchors on the read's shorter side of the turn (which helps delineate
         amplification artifacts from legit inverted repeats). A folded read is cut to its longer arm and checked again.
@@ -122,14 +122,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
 
     add_force(general)
 
-    general.add_argument(
-        "-H",
-        "--detailed-help",
-        action="store_true",
-        help="Show detailed help, including fine-tuning parameters and how the program works",
-    )
-
-    add_help(general)
+    add_help(general, detailed="Show detailed help, including fine-tuning parameters and how the program works")
 
     add_version_arg(general)
 
@@ -245,11 +238,11 @@ def print_summary(counts, paths, paired, hifi=False):
         print(f"        {counts.pairs_out:,} pairs kept as pairs; {counts.mates_written_as_singles:,} "
               f"mates of fold-back pairs written as single reads")
     else:
-        print(f"        {counts.reads_cut_at_a_fold:,} reads cut at a fold "
-              f"({100 * counts.reads_cut_at_a_fold / n:.2f}%)")
+        print(f"        {counts.reads_cut:,} reads cut at a fold "
+              f"({100 * counts.reads_cut / n:.2f}%)")
         q = counts.middle_quartiles() if hifi else None
         if q:
-            print(f"        unpaired middle between the arms: median {q[1]:,} bp "
+            print(f"        gap between the arms: median {q[1]:,} bp "
                   f"(quartiles {q[0]:,}-{q[2]:,})")
     if counts.reads_dropped_short:
         print(f"        {counts.reads_dropped_short:,} reads shorter than --min-length after cutting dropped")

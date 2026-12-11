@@ -73,8 +73,8 @@ def build_parser(parent_subparsers=None):
         "--output-prefix",
         metavar="<STR>",
         default="",
-        help=("String to be prepended to output files (including separator if wanted, "
-              "e.g., 'sample-1-'; default: '')"),
+        help=("String to be prepended to output files (a '-' is automatically added unless it ends in '-' or '_'; "
+              "default: '')"),
     )
 
     optional.add_argument(

@@ -116,7 +116,7 @@ def test_filter_foldbacks_single_end_cuts_reads(tmp_path, template):
     out.mkdir()
     counts, paths = filter_foldbacks(str(tmp_path / "r.fq"), None, str(out), show_progress=False)
     seqs = read_seqs(paths["reads"])
-    assert counts.reads_cut_at_a_fold == 1 and seqs[0] == template[:150]
+    assert counts.reads_cut == 1 and seqs[0] == template[:150]
     assert 70 <= len(seqs[1]) <= 85 and folded.startswith(seqs[1])
 
 
@@ -251,7 +251,7 @@ def long_template():
 def test_trim_long_folds_cuts_to_longer_arm(long_template):
     from bit._native import trim_long_folds
     t = long_template
-    # 3 kb out to 3,000, back from 2,800 (200 bp unpaired middle) to 1,500
+    # 3 kb out to 3,000, back from 2,800 (200 bp gap between the arms) to 1,500
     folded = t[:3000] + rc(t[1500:2800])
     plain = t[5000:17000]
     (s1, e1, f1, _, m1), (s2, e2, f2, _, m2) = trim_long_folds([folded, plain])
@@ -278,12 +278,12 @@ def test_filter_foldbacks_hifi(tmp_path, long_template):
     counts, paths = filter_foldbacks(str(tmp_path / "hifi.fq"), None, str(out), show_progress=False,
                                      hifi=True)
     seqs = dict(zip(read_names(paths["reads"]), read_seqs(paths["reads"])))
-    assert counts.reads_or_pairs_in == 3 and counts.reads_cut_at_a_fold == 2
+    assert counts.reads_or_pairs_in == 3 and counts.reads_cut == 2
     assert seqs["plain"] == t[4000:9000]
     assert folded.startswith(seqs["fold"]) and 2750 <= len(seqs["fold"]) <= 2800
     assert short_left.endswith(seqs["right"]) and 1000 <= len(seqs["right"]) <= 1080
     summary = dict(l.rstrip("\n").split("\t") for l in open(paths["summary"]))
-    assert summary["folds_cut"] == "2" and "unpaired_middle_median" in summary
+    assert summary["folds_cut"] == "2" and "gap_between_arms_median" in summary
 
 
 def test_filter_foldbacks_hifi_drops_short_pieces(tmp_path, long_template):
@@ -310,7 +310,7 @@ def test_cli_hifi(tmp_path, long_template):
     out = tmp_path / "cli"
     result = run_cli_here(["bit", "filter-foldbacks", "--hifi", "-i", str(tmp_path / "hifi.fq"),
                            "-o", str(out), "-j", "1"])
-    assert "reads cut at a fold" in result.stdout and "unpaired middle" in result.stdout
+    assert "reads cut at a fold" in result.stdout and "gap between the arms" in result.stdout
     assert sorted(p.name for p in out.iterdir()) == ["command-execution-info.txt",
                                                      "filtered.fastq.gz", "summary.tsv"]
 

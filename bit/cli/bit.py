@@ -15,6 +15,7 @@ SUBCOMMAND_MAP = {
     "mutate-seqs":         "bit.cli.mutate_seqs",
     "add-insertion":       "bit.cli.add_insertion",
     "filter-foldbacks":    "bit.cli.filter_foldbacks",
+    "normalize-reads":     "bit.cli.normalize_reads",
     "cov-analyzer":        "bit.cli.cov_analyzer",
     "cov-stats":           "bit.cli.cov_stats",
     "mapped-read-stats":   "bit.cli.mapped_read_stats",
@@ -160,6 +161,10 @@ PROGRAM_GROUPS = [
             {
                 "name": "assemble",
                 "desc": "simple wrapper for short-read assembly with optional quality trimming and read normalization",
+            },
+            {
+                "name": "normalize-reads",
+                "desc": "normalize read depth with efforts to still keep rare members and minority variants",
             },
             {
                 "name": "summarize-assembly",

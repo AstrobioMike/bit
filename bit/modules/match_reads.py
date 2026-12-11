@@ -39,7 +39,7 @@ from pathlib import Path
 
 from tqdm import tqdm # type: ignore
 
-from bit.modules.general import (check_if_output_dir_exists, is_gzipped, log_command_run,
+from bit.modules.general import (check_if_output_dir_exists, full_prefix, is_gzipped, log_command_run,
                                  notify_premature_exit, report_message, spinner)
 
 
@@ -216,8 +216,9 @@ def _parse_name(header_line):
 
 
 def output_paths(output_dir, output_prefix=""):
-    """Output locations within `output_dir`, with `output_prefix` prepended to each name."""
+    """Output locations within `output_dir`, with `output_prefix` (see full_prefix) prepended to each name."""
     out = Path(output_dir)
+    output_prefix = full_prefix(output_prefix)
     return {
         "hits": str(out / f"{output_prefix}read-hits.tsv"),
         "summary": str(out / f"{output_prefix}summary.txt"),

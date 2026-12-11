@@ -9,17 +9,29 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// how far a pass over read files has got, for progress bars: bytes of the files on disk
-/// read so far, and reads
+/// read so far, and reads. Raised by the reading threads as they go, so what they show at any
+/// moment depends on timing: nothing that decides what a run does may read them (the sketch's
+/// sizing uses SeqReader::position()).
 #[derive(Default)]
 pub struct Progress {
     pub bytes: AtomicU64,
     pub reads: AtomicU64,
 }
 
-/// a file that counts the bytes read from it into a Progress
+impl Progress {
+    pub fn reset(&self) {
+        for c in [&self.bytes, &self.reads] {
+            c.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
+/// a file that counts the bytes read from it: into a Progress (shared by all the files of a
+/// pass, for progress bars) and into `read`, its own count
 struct Counting {
     inner: File,
     progress: Option<Arc<Progress>>,
+    read: u64,
 }
 
 impl Read for Counting {
@@ -28,22 +40,31 @@ impl Read for Counting {
         if let Some(p) = &self.progress {
             p.bytes.fetch_add(n as u64, Ordering::Relaxed);
         }
+        self.read += n as u64;
         Ok(n)
     }
 }
 
 /// decompresses on a thread of its own, a chunk ahead, so inflating and parsing (and
-/// everything done with the reads) overlap rather than take turns
+/// everything done with the reads) overlap rather than take turns. Each chunk comes with the
+/// offset in the gzipped file the decompressor had reached at its end, so the reader knows
+/// where in the file what it's handing out came from (`offset`), whatever the two threads'
+/// timing: the same every run, which sizing the sketch from the input depends on.
 struct Inflating {
-    chunks: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
+    chunks: std::sync::mpsc::Receiver<io::Result<(Vec<u8>, u64)>>,
     current: Vec<u8>,
     at: usize,
+    // file offsets at the current chunk's start and end
+    span: (u64, u64),
+    // the file offset of the bytes handed out so far, about (within the current chunk, by
+    // the share of it handed out); read by SeqReader::position()
+    offset: Arc<AtomicU64>,
 }
 
 impl Inflating {
     const CHUNK: usize = 4 << 20;
 
-    fn new<R: Read + Send + 'static>(mut source: R) -> Self {
+    fn new(mut source: MultiGzDecoder<BufReader<Counting>>) -> Self {
         let (tx, rx) = std::sync::mpsc::sync_channel(4);
         std::thread::spawn(move || {
             loop {
@@ -65,7 +86,10 @@ impl Inflating {
                 buf.truncate(filled);
                 let last = filled < Self::CHUNK;
                 let failed = result.is_err();
-                let msg = result.map(|_| buf);
+                // bytes read from the file, less those still waiting in its buffer
+                let raw = source.get_ref();
+                let at = raw.get_ref().read - raw.buffer().len() as u64;
+                let msg = result.map(|_| (buf, at));
                 // the reader is gone (dropped early): stop
                 if tx.send(msg).is_err() || last || failed {
                     break;
@@ -76,6 +100,8 @@ impl Inflating {
             chunks: rx,
             current: Vec::new(),
             at: 0,
+            span: (0, 0),
+            offset: Default::default(),
         }
     }
 }
@@ -84,8 +110,10 @@ impl Read for Inflating {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while self.at == self.current.len() {
             match self.chunks.recv() {
-                Ok(Ok(chunk)) => {
+                Ok(Ok((chunk, end))) => {
+                    self.span = (self.span.1, end);
                     if chunk.is_empty() {
+                        self.offset.store(end, Ordering::Relaxed);
                         return Ok(0);
                     }
                     self.current = chunk;
@@ -98,6 +126,9 @@ impl Read for Inflating {
         let n = buf.len().min(self.current.len() - self.at);
         buf[..n].copy_from_slice(&self.current[self.at..self.at + n]);
         self.at += n;
+        let (start, end) = self.span;
+        let within = (end - start) as u128 * self.at as u128 / self.current.len() as u128;
+        self.offset.store(start + within as u64, Ordering::Relaxed);
         Ok(n)
     }
 }
@@ -116,6 +147,9 @@ pub struct SeqReader {
     pending_header: bool, // fasta: a header line was just read
     path: String,
     progress: Option<Arc<Progress>>,
+    parsed: u64, // bytes of lines read so far
+    // gzipped input: the file offset of what the decompressor has handed over (see Inflating)
+    gz_offset: Option<Arc<AtomicU64>>,
 }
 
 fn bad(msg: String) -> io::Error {
@@ -127,14 +161,15 @@ impl SeqReader {
         let file = Counting {
             inner: File::open(path)?,
             progress: progress.clone(),
+            read: 0,
         };
         let mut raw = BufReader::with_capacity(1 << 20, file);
         let gz = raw.fill_buf()?.starts_with(&[0x1f, 0x8b]);
+        let mut gz_offset = None;
         let mut input: Box<dyn BufRead + Send> = if gz {
-            Box::new(BufReader::with_capacity(
-                1 << 20,
-                Inflating::new(MultiGzDecoder::new(raw)),
-            ))
+            let inflating = Inflating::new(MultiGzDecoder::new(raw));
+            gz_offset = Some(inflating.offset.clone());
+            Box::new(BufReader::with_capacity(1 << 20, inflating))
         } else {
             Box::new(raw)
         };
@@ -160,6 +195,8 @@ impl SeqReader {
             pending_header: false,
             path: path.to_string(),
             progress,
+            parsed: 0,
+            gz_offset,
         };
         if r.format == Format::Fasta {
             r.read_line()?;
@@ -170,7 +207,20 @@ impl SeqReader {
 
     fn read_line(&mut self) -> io::Result<usize> {
         self.line.clear();
-        self.input.read_until(b'\n', &mut self.line)
+        let n = self.input.read_until(b'\n', &mut self.line)?;
+        self.parsed += n as u64;
+        Ok(n)
+    }
+
+    /// about how many bytes of the file on disk the records handed out so far came from: for a
+    /// plain file the bytes of the lines read; for a gzipped one the offset in the file of what
+    /// the decompressor has handed over (up to a buffer ahead of the lines read). The same at
+    /// the same record every run, unlike Progress's counts, which other threads raise.
+    pub fn position(&self) -> u64 {
+        match &self.gz_offset {
+            Some(o) => o.load(Ordering::Relaxed),
+            None => self.parsed,
+        }
     }
 
     /// the next sequence into `seq` (cleared first); false at the end of the file

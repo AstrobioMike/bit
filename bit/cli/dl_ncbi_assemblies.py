@@ -1,6 +1,6 @@
 import sys
 import argparse
-from bit.cli.common import (CustomRichHelpFormatter, add_version_arg,
+from bit.cli.common import (CustomRichHelpFormatter, add_help, add_version_arg,
                             wrap_help)
 from bit.modules.taxonomy.tax_ranks import RANKS
 from bit.modules.taxonomy.get_accs_shared import ASSEMBLY_LEVELS
@@ -199,20 +199,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
         help=wrap_help("Add GTDB taxonomy info to the output table of downlaoded assemblies"),
     )
 
-    optional.add_argument(
-        "-H",
-        "--detailed-help",
-        action="store_true",
-        help=wrap_help("Show detailed help, including additional taxon-selection "
-                       "parameters"),
-    )
-
-    optional.add_argument(
-        "-h",
-        "--help",
-        action="help",
-        help="Show basic help",
-    )
+    add_help(optional, detailed=wrap_help("Show detailed help, including additional taxon-selection parameters"))
 
     add_version_arg(optional)
 

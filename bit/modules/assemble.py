@@ -42,7 +42,10 @@ class RunConfig:
     assembler: str = field(init=None)
     threads: int = field(init=None)
     run_fastp: bool = field(init=False)
-    run_bbnorm: bool = field(init=False)
+    run_normalize: bool = field(init=False)
+    normalize_target_depth: int = field(init=None)
+    normalize_memory: float = field(init=None)
+    normalize_max_memory: float = field(init=None)
     memory: str = field(init=None)
     min_contig_len: int = field(init=None)
     isolate: bool = field(init=False)
@@ -66,7 +69,10 @@ class RunConfig:
         self.assembler = args.assembler
         self.threads = args.threads
         self.run_fastp = args.run_fastp
-        self.run_bbnorm = args.run_bbnorm
+        self.run_normalize = args.normalize
+        self.normalize_target_depth = args.normalize_target_depth
+        self.normalize_memory = args.normalize_memory
+        self.normalize_max_memory = args.normalize_max_memory
         self.memory = args.memory
         self.min_contig_len = args.min_contig_len
         self.isolate = args.isolate

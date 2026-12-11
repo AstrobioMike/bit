@@ -59,7 +59,7 @@ def build_parser(parent_subparsers=None):
         "-O",
         "--output-prefix",
         metavar="<STR>",
-        help="String to be prepended to output files (including separator if wanted, e.g., 'sample-1-'; default: '')",
+        help="String to be prepended to output files (a '-' is automatically added unless it ends in '-' or '_'; default: '')",
         default="",
     )
 

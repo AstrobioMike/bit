@@ -104,7 +104,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
         default=None,
     )
 
-    add_help(general)
+    add_help(general, detailed="Show detailed help, including fine-tuning parameters")
 
     add_version_arg(general)
 

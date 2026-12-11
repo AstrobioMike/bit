@@ -65,7 +65,7 @@ import numpy as np # type: ignore
 import edlib # type: ignore
 
 from bit import _native as native
-from bit.modules.general import (check_if_output_dir_exists,
+from bit.modules.general import (check_if_output_dir_exists, full_prefix,
                                  linguistic_complexity,
                                  log_command_run,
                                  spinner)
@@ -83,9 +83,9 @@ DOMINANT_FRAC = 0.01         # a k-mer in at least this share of reads is a cand
 ERROR_VARIANT_RATIO = 20     # a k-mer this many times rarer than one a substitution away is taken for an error
 
 # adapters
-TRIM_PROBE_LEN = 10          # stretches of an adapter looked for in reads to trim read-through...
+TRIM_PROBE_LEN = 10          # stretches of an adapter looked for in found sequences (adapter_cuts)...
 TRIM_PROBE_SPAN = 40         # ...every TRIM_PROBE_LEN bases over this much of its start (see probe_offsets)
-TRIM_MIN_END_OVERLAP = 6     # shortest adapter start trimmed when it's cut off by a read end
+TRIM_MIN_END_OVERLAP = 8     # shortest adapter start trimmed when it's cut off by a read end (6 matched by chance in 1 read in 1,000)
 POLY_G_RUN = 8               # runs of G this long at a read end are trimmed (no-signal on 2-color instruments)
 
 # extension
@@ -468,7 +468,7 @@ def refine_ends(extended, read_paths, adapters, k, max_len=DEFAULT_MAX_LEN, run=
         seeds.append(revcomp(cons[:k]))
     contexts = run(desc, native.collect_contexts, [str(p) for p in read_paths], k, seeds,
                    MAX_CONTEXTS, _adapter_list(adapters), max_reads=max_reads)
-    with busy(f"Extending the {len(extended):,} candidate sequence(s)...",
+    with busy(f"Extending the {len(extended):,} candidate sequence(s) with those reads...",
               f"Extended the {len(extended):,} candidate sequence(s)"):
         for i, f in enumerate(extended):
             cons = f["consensus"]
@@ -496,7 +496,7 @@ def _near(a, b):
 
 def probe_offsets(length):
     """
-    Where the stretches of an adapter `length` long that trim_read looks for start: every
+    Where the stretches of an adapter `length` long that adapter_cuts looks for start: every
     TRIM_PROBE_LEN bases over its first TRIM_PROBE_SPAN, and the last full stretch there
     """
     span = min(length, TRIM_PROBE_SPAN)
@@ -628,11 +628,17 @@ def trim_read(seq, probes):
     The read cut where adapter read-through starts, and what cut it (an adapter's name,
     names joined by "|" for adapters sharing a start where the read ends too soon to tell
     them apart, "poly-G", or None). `probes` is [(name, adapter sequence)], each as it reads
-    following an insert. An adapter is found by its first TRIM_PROBE_LEN bases, or, in case
-    of an error there or a read starting partway into the adapter, a later stretch of that
-    length (see probe_offsets), cutting where the adapter would start, or from the read's
-    start if that's before it; or by at least TRIM_MIN_END_OVERLAP of its start where a read
-    ends. A run of POLY_G_RUN or more G's at the end is cut too.
+    following an insert. Any 8-base stretch of an adapter in the read says where the adapter
+    would start; it's taken as the adapter if the read matches it from there on, over all
+    the bases they share, with few enough mismatches that random sequence would match that
+    well with a chance of at most 2e-8 per placement within a read (so 13 bases at least, 1
+    mismatch from 16, 2 from 19, 6 over 33; never more than a fifth), 1e-7 for a read that
+    starts partway into the adapter (cut from its start; 12 bases at least), and 2e-6 for an
+    adapter start cut off by the read's end (12 bases at least, 1 mismatch from 13). Fewer
+    bases of an adapter's start at the read's end are cut if they match exactly, down to
+    TRIM_MIN_END_OVERLAP. A run of POLY_G_RUN or more G's at the end is cut too. (An exact
+    10-base stretch alone was taken as the adapter before Nov 2026, which cut reads at
+    genome sequence holding one.)
     """
     return native.trim_read(seq, list(probes))
 
@@ -799,7 +805,7 @@ def find_overrep(read_paths, k=DEFAULT_K, min_perc=DEFAULT_MIN_PERC, min_fold=DE
         say(f"      {len(candidates):,} candidate seed k-mers identified\n")
 
         extended = refine_ends(extend_all(candidates, both, rc_all, k, max_len), read_paths, adapters, k,
-                               max_len, run=run, desc="Extending candidates using the reads that hold them (pass 3 of 4)...",
+                               max_len, run=run, desc="Gathering the reads that hold candidates (pass 3 of 4)...",
                                max_reads=n_disc, busy=busy)
 
         with busy(f"Comparing the {len(extended):,} extended sequence(s) to each other...",
@@ -905,6 +911,7 @@ def orient_as_most_seen(i, f, tallies):
 
 def output_paths(output_dir, output_prefix=""):
     out = Path(output_dir)
+    output_prefix = full_prefix(output_prefix)
     return {
         "seqs": str(out / f"{output_prefix}overrep-seqs.tsv"),
         "fasta": str(out / f"{output_prefix}overrep-seqs.fasta"),

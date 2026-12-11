@@ -49,13 +49,22 @@ class ParagraphRichHelpFormatter(CustomRichHelpFormatter):
         return r.Text("\n\n").join(filled) + "\n\n"
 
 
-def add_help(group):
+def add_help(group, detailed=None):
+    """ -h / --help; for a program with a detailed help menu too, `detailed` is the help text of its
+    -H / --detailed-help, which is listed right after (the program's main() prints that menu) """
     group.add_argument(
         "-h",
         "--help",
         action = "help",
-        help = wrap_help("Show this help message")
+        help = wrap_help("Show concise help message" if detailed else "Show help message")
     )
+    if detailed:
+        group.add_argument(
+            "-H",
+            "--detailed-help",
+            action = "store_true",
+            help = detailed
+        )
 
 class VersionAction(argparse.Action):
     def __init__(self, option_strings, dest, **kwargs):
@@ -92,11 +101,16 @@ def add_seed(group):
         default=None,
     )
 
-def add_common_snakemake_arguments(group):
+def add_common_snakemake_arguments(group, hidden=False):
+    """ hidden: the arguments still parse, but aren't listed in the help menu """
+
+    def shown(text):
+        return argparse.SUPPRESS if hidden else wrap_help(text)
+
     group.add_argument(
         "-j",
         "--jobs",
-        help = wrap_help("Max number of jobs to run in parallel (default: 10)"),
+        help = shown("Max number of jobs to run in parallel (default: 10)"),
         metavar = "<NUM>",
         action = "store",
         default = 10,
@@ -105,13 +119,13 @@ def add_common_snakemake_arguments(group):
 
     group.add_argument(
         "--rerun-incomplete",
-        help = wrap_help("Re-run jobs whose outputs are marked as incomplete (e.g., from a crashed run)"),
+        help = shown("Re-run jobs whose outputs are marked as incomplete (e.g., from a crashed run)"),
         action = "store_true",
     )
 
     group.add_argument(
         "--dry-run",
-        help = wrap_help("Do not execute anything, only show what would be done"),
+        help = shown("Do not execute anything, only show what would be done"),
         action = "store_true",
     )
 

@@ -103,8 +103,8 @@ def build_parser(parent_subparsers=None, show_fine=False):
         "--output-prefix",
         metavar="<STR>",
         default="",
-        help=("String to be prepended to output files (including separator if wanted, "
-              "e.g., 'sample-1-'; default: '')"),
+        help=("String to be prepended to output files (a '-' is automatically added unless it ends in '-' or '_'; "
+              "default: '')"),
     )
 
     general.add_argument(
@@ -118,14 +118,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
 
     add_force(general)
 
-    general.add_argument(
-        "-H",
-        "--detailed-help",
-        action="store_true",
-        help="Show detailed help, including fine-tuning parameters and how the program works",
-    )
-
-    add_help(general)
+    add_help(general, detailed="Show detailed help, including fine-tuning parameters and how the program works")
 
     add_version_arg(general)
 

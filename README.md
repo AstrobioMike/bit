@@ -134,6 +134,7 @@ You can see an overview of available programs like below by running `bit` by its
 | Program | Purpose |
 | ------- | ------- |
 | `bit assemble` | simple wrapper for assembly with optional quality trimming and normalization |
+| `bit normalize-reads` | normalize read depth with efforts to keep rare members and minority variants |
 | `bit summarize-assembly` | quickly summarize nucleotide assemblies |
 | `bit characterize-genomes` | get summary stats, quality estimates, and taxonomy of genomes |
 | `bit classify-seqs` | assign taxonomy to contigs or high-quality long reads (e.g., HiFi) |

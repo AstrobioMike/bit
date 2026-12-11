@@ -14,6 +14,24 @@
 
 -->
 
+## v2.16.0 (NOT YET RELEASED)
+
+### Added
+- `bit normalize-reads`
+  - normalizes read depth (single-end or paired) primarily based on the 25th percentile of sampled k-mers with efforts to keep rare members and minority variants while still purging error reads from high depth members (basically designed to match bbnorm (one of my favorites) at its best in its default mode and its best with mindepth=1 for sensitivity all in one mode; while running 6-10X faster). See the detailed help menu for more info 
+
+- `bit assemble`
+  - `--normalize` normalizes reads with `bit normalize-reads` before assembly
+
+
+### Changed
+- `bit assemble`
+  - `--run-bbnorm` is removed, `--normalize` takes its place
+  - the final assembly is now named `<sample>.fasta` (was `<sample>-assembly.fasta`)
+
+
+---
+
 ## v2.15.2 (10-Dec-2026)
 
 ### Added

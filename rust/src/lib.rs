@@ -3,9 +3,10 @@
 //! allowing for edits), of `bit filter-foldbacks` (finding fold-back reads and pairs, short or long),
 //! of `bit match-reads` (assigning reads to references), and the BAM and per-base-coverage
 //! passes of `bit mapped-read-stats` and `bit cov-stats`, and FASTA passes of `bit fasta` subcommands
-//! and `bit summarize-assembly`, and the per-read loops of `bit gen-reads`.
+//! and `bit summarize-assembly`, the per-read loops of `bit gen-reads`, and of `bit normalize-reads`
+//! (counting anchors into a sketch, judging reads and pairs, and writing the kept ones).
 //! Everything else stays in Python (bit/modules/find_overrep.py,
-//! bit/modules/filter_foldbacks.py), which calls into this as `bit._native`.
+//! bit/modules/filter_foldbacks.py, bit/modules/normalize_reads.py), which calls into this as `bit._native`.
 
 mod anchors;
 mod bam;
@@ -16,8 +17,10 @@ mod gen_reads;
 mod kmers;
 mod match_reads;
 mod matcher;
+mod normrun;
 mod readio;
 mod reads;
+mod sketch;
 mod trim;
 
 use numpy::PyArray1;
@@ -428,7 +431,7 @@ impl ReadMatcher {
                 let batch = match py.detach(|| batches.lock().expect("reader").recv()) {
                     Err(_) => return Ok(()), // all read
                     Ok(Err(e)) => return Err(to_py_err(e)),
-                    Ok(Ok(b)) => b,
+                    Ok(Ok((b, _))) => b,
                 };
                 let n = batch.len();
                 let writes = py.detach(|| -> io::Result<RefWrites> {
@@ -1098,6 +1101,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(foldback::trim_long_folds, m)?)?;
     m.add_function(wrap_pyfunction!(foldback::filter_foldback_files, m)?)?;
     m.add_class::<Matcher>()?;
+    m.add_function(wrap_pyfunction!(normrun::count_anchors, m)?)?;
+    m.add_function(wrap_pyfunction!(normrun::find_adapters, m)?)?;
+    m.add_class::<normrun::AnchorCounts>()?;
     m.add_class::<ReadMatcher>()?;
     m.add_class::<GzWriter>()?;
     m.add_function(wrap_pyfunction!(bam_mapped_reads_pids, m)?)?;

@@ -13,11 +13,14 @@ from bit.modules.general import report_message, notify_premature_exit
 RawTextRichHelpFormatter.group_name_formatter = lambda name: "Usage" if name.lower() == "usage" else name
 
 
-def build_parser(parent_subparsers=None):
+def build_parser(parent_subparsers=None, show_fine=False):
+
+    from bit.modules.normalize_reads import TARGET_DEPTH
 
     raw_desc = (
         "This program runs an assembly workflow with optional QC and digital normalization "
-        "(short-read and paired-end only currently)."
+        "(short-read and paired-end only currently). Run with `-H` to see the detailed help menu, "
+        "including the normalization, assembly and snakemake parameters."
     )
 
     desc = wrap_help(raw_desc, 4)
@@ -39,8 +42,17 @@ def build_parser(parent_subparsers=None):
 
     required = parser.add_argument_group("Required Parameters (choose one input method)")
     general = parser.add_argument_group("General Parameters")
-    assembly = parser.add_argument_group('Assembly Parameters')
-    snakemake = parser.add_argument_group('Snakemake Parameters')
+
+    # the rest are listed only in the detailed menu (-H); in the concise one they still parse, just unlisted
+    def shown(text, wrap=wrap_help):
+        return wrap(text) if show_fine else argparse.SUPPRESS
+
+    if show_fine:
+        normalization = parser.add_argument_group("Normalization Parameters")
+        assembly = parser.add_argument_group("Assembly Parameters")
+        snakemake = parser.add_argument_group("Snakemake Parameters")
+    else:
+        normalization = assembly = snakemake = parser
 
     required.add_argument(
         "-1",
@@ -85,50 +97,78 @@ def build_parser(parent_subparsers=None):
         help=wrap_help("Run fastp quality trimming/filtering"),
     )
     general.add_argument(
-        "--run-bbnorm",
+        "--normalize",
         action="store_true",
-        help=wrap_help("Run bbnorm digital normalization"),
+        help=wrap_help("Normalize read depth (uses `bit normalize-reads`)"),
     )
-
-    add_help(general)
-    add_version_arg(general)
-
-    assembly.add_argument(
+    general.add_argument(
         "-a",
         "--assembler",
         choices=["megahit", "spades"],
         help=wrap_help("Assembler to use (default: megahit)"),
         default="megahit",
     )
-    assembly.add_argument(
-        "--min-contig-len",
-        metavar="<INT>",
-        help=wrap_help("Minimum contig length to report (default: 500)"),
-        default=500,
-        type=int,
-    )
-    assembly.add_argument(
+    general.add_argument(
         "--isolate",
         action="store_true",
         help=wrap_help("Run assembly in '--isolate' mode rather than '--meta' (spades assembler only)"),
+    )
+
+    add_help(general, detailed=wrap_help("Show detailed help, including fine-tuning parameters"))
+    add_version_arg(general)
+
+    normalization.add_argument(
+        "--normalize-target-depth",
+        metavar="<INT>",
+        type=int,
+        help=shown(f"Read depth to normalize to (default: {TARGET_DEPTH})"),
+    )
+    normalization.add_argument(
+        "--normalize-memory",
+        metavar="<FLOAT>",
+        type=float,
+        help=shown("With --normalize: memory (in GB) for normalizing each sample, passed to `bit normalize-reads "
+                   "--memory` (default: sized from the input; cannot be combined with --normalize-max-memory)"),
+    )
+    normalization.add_argument(
+        "--normalize-max-memory",
+        metavar="<FLOAT>",
+        type=float,
+        help=shown("With --normalize: the maximum memory (in GB) for normalizing each sample, passed to `bit "
+                   "normalize-reads --max-memory` (default: 90%% of the machine's free memory, split between "
+                   "the samples being run at the same time)"),
+    )
+
+    assembly.add_argument(
+        "--min-contig-len",
+        metavar="<INT>",
+        help=shown("Minimum contig length to report (default: 500)"),
+        default=500,
+        type=int,
     )
     assembly.add_argument(
         "-m",
         "--memory",
         metavar="<MEM>",
-        help=wrap_multiline_help(
+        help=shown(
             "Memory setting (may be multiplied by number of snakemake jobs)\n"
             "    For megahit: max memory to use (default: '20e9'); may be a fraction (e.g., '0.5') or bytes (e.g., '20e9' would be 20 GB)\n"
-            "    For spades:  max memory in Gb (terminates if exceeded; default: '250')"
+            "    For spades:  max memory in Gb (terminates if exceeded; default: '250')",
+            wrap=wrap_multiline_help,
         ),
     )
 
-    add_common_snakemake_arguments(snakemake)
+    add_common_snakemake_arguments(snakemake, hidden=not show_fine)
 
     return parser
 
 
 def main():
+
+    argv = sys.argv[1:]
+    if "-H" in argv or "--detailed-help" in argv:
+        build_parser(show_fine=True).print_help(sys.stderr)
+        sys.exit(0)
 
     parser = build_parser()
     if len(sys.argv) == 1:  # pragma: no cover
@@ -154,6 +194,20 @@ def check_required_inputs(args):
                        "Please use one method or the other to specify inputs. -1 "
                        "and -2 are good when you have a single sample to do. The "
                        "--reads-dir is good for when you have many in a directory.",
+                       initial_indent = "    ", subsequent_indent = "    ")
+        notify_premature_exit()
+
+    for option, value in (("--normalize-target-depth", args.normalize_target_depth),
+                          ("--normalize-memory", args.normalize_memory), ("--normalize-max-memory", args.normalize_max_memory)):
+        if value is not None and not args.normalize:
+            report_message(f"{option} only applies with --normalize.", initial_indent = "    ", subsequent_indent = "    ")
+            notify_premature_exit()
+        if value is not None and value <= 0:
+            report_message(f"{option} must be greater than 0.", initial_indent = "    ", subsequent_indent = "    ")
+            notify_premature_exit()
+    if args.normalize_memory is not None and args.normalize_max_memory is not None:
+        report_message("--normalize-memory explicitly sets the memory to be used, while --normalize-max-memory caps the "
+                       "size estimated from the input; they can't both be specified.",
                        initial_indent = "    ", subsequent_indent = "    ")
         notify_premature_exit()
 
