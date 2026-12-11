@@ -17,6 +17,7 @@ use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::cmp::Ordering;
 use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{SyncSender, sync_channel};
@@ -205,6 +206,18 @@ pub fn scan_foldbacks(
 // the anchors on the read's shorter side of it (min_fraction): a genomic inverted repeat inside
 // long flanks pairs only a few.
 
+// Every tie is broken the same way on either strand (as in shifia), so a read and its reverse complement keep the same
+// sequence: of windows holding as many folds, the one whose median fold is nearest the read's middle, then the
+// lesser sequence; the fold is the median of the window's folds (between the middle two of an even number); the
+// shorter side is the side the fold is on (the smaller of the two at the exact middle); and of arms as long, the
+// lesser sequence.
+
+/// the lesser of a stretch and its reverse complement, byte for byte
+fn lesser_strand(x: &[u8]) -> Vec<u8> {
+    let r = crate::kmers::revcomp(x);
+    if r.as_slice() < x { r } else { x.to_vec() }
+}
+
 /// one fold in seq: (end of the left arm's paired stretch, start of the right arm's paired
 /// stretch, unpaired middle), from the pairs of anchors seen both ways that agree on the fold
 fn long_fold(
@@ -249,13 +262,37 @@ fn long_fold(
     pairs.sort_unstable();
     // the most agreeing window of folds (2 * tolerance wide, in doubled units)
     let w = 2 * tolerance;
+    // (of windows as full, the one whose middle fold is nearest the read's middle: the same window whichever strand
+    // the read is on, a fold at d from one end being at d from the other on the other strand)
+    let len2 = 2 * seq.len() as i64; // the read's middle, in doubled units, doubled again
+    let mid4 = |c: &[(i64, i64, i64)]| c[(c.len() - 1) / 2].0 + c[c.len() / 2].0;
+    // (and of two as near, one each side of the middle, the one whose stretch of paired anchors, then its two arms
+    // and the stretch between them, read the lesser on their lesser strands: the same one on either strand)
+    let canon = |a: usize, b: usize| lesser_strand(&seq[a.min(b).min(seq.len())..a.max(b).min(seq.len())]);
+    let span = |c: &[(i64, i64, i64)]| {
+        let lo = c.iter().map(|x| x.1).min().unwrap() as usize;
+        let hi = c.iter().map(|x| x.2).max().unwrap() as usize + k;
+        let left_end = c.iter().map(|x| x.1).max().unwrap() as usize + k;
+        let right_start = c.iter().map(|x| x.2).min().unwrap() as usize;
+        let (a, b) = (canon(lo, left_end), canon(right_start, hi));
+        (canon(lo, hi), a.clone().min(b.clone()), a.max(b), canon(left_end, right_start))
+    };
     let (mut best, mut best_at, mut j) = (0usize, 0usize, 0usize);
     for i in 0..pairs.len() {
         while pairs[i].0 - pairs[j].0 > w {
             j += 1;
         }
-        if i + 1 - j > best {
-            best = i + 1 - j;
+        let n = i + 1 - j;
+        let better = n > best || (n == best && {
+            let (here, there) = (&pairs[j..=i], &pairs[best_at..best_at + best]);
+            match (mid4(here) - len2).abs().cmp(&(mid4(there) - len2).abs()) {
+                Ordering::Less => true,
+                Ordering::Greater => false,
+                Ordering::Equal => span(here) < span(there),
+            }
+        });
+        if better {
+            best = n;
             best_at = j;
         }
     }
@@ -263,17 +300,17 @@ fn long_fold(
         return None;
     }
     let chosen = &pairs[best_at..best_at + best];
-    let fold2 = chosen[best / 2].0;
+    // (the median fold: of an even number, between the middle two)
+    let fold4 = mid4(chosen);
     let left_end = chosen.iter().map(|x| x.1).max().unwrap() + k as i64;
     let right_start = chosen.iter().map(|x| x.2).min().unwrap();
     // enough of the shorter side's anchors paired (a stray inverted repeat pairs a few)
-    let shorter = if fold2 <= seq.len() as i64 {
-        positions
-            .iter()
-            .filter(|&&p| 2 * (p + k as i64) <= fold2)
-            .count()
-    } else {
-        positions.iter().filter(|&&p| 2 * p >= fold2).count()
+    let left_side = positions.iter().filter(|&&p| 4 * (p + k as i64) <= fold4).count();
+    let right_side = positions.iter().filter(|&&p| 4 * p >= fold4).count();
+    let shorter = match fold4.cmp(&len2) {
+        Ordering::Less => left_side,
+        Ordering::Greater => right_side,
+        Ordering::Equal => left_side.min(right_side),
     };
     if (best as f64) < min_fraction * shorter.max(1) as f64 {
         return None;
@@ -321,7 +358,13 @@ fn long_trim(
         }
         let left = left_end.min(end - start);
         let right = (end - start).saturating_sub(right_start);
-        if left >= right {
+        // (arms as long: the one whose lesser strand is the lesser, the same arm on either strand)
+        let keep_left = match left.cmp(&right) {
+            Ordering::Greater => true,
+            Ordering::Less => false,
+            Ordering::Equal => lesser_strand(&b[start..start + left]) <= lesser_strand(&b[start + right_start..end]),
+        };
+        if keep_left {
             end = start + left;
         } else {
             start += right_start;

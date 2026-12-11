@@ -335,3 +335,66 @@ def test_cli_detailed_help_shows_fine_tuning():
     out_detailed = detailed.stdout + detailed.stderr
     assert "--kmer-size" not in out_plain and "HOW IT WORKS" not in out_plain
     assert "--kmer-size" in out_detailed and "HOW IT WORKS" in out_detailed
+
+
+def lesser_strand(s):
+    return min(s, rc(s))
+
+
+def folded_reads(n, errors, rng):
+    """
+    Synthetic folded long reads: a stretch, an unpaired middle (sometimes none), and back along the stretch reverse
+    complemented, often with arms of about the same length (where the ties are), each with a few errors
+    (substitutions, insertions and deletions) at random places
+    """
+    reads = []
+    for _ in range(n):
+        t = rand_seq(8000, rng)
+        arm = rng.randint(400, 3000)
+        middle = rng.choice([0, 0, rng.randint(1, 400)])
+        other = arm if rng.random() < 0.5 else rng.randint(400, 3000)
+        read = t[:arm + middle] + rc(t[max(0, arm - other):arm])
+        read = list(read)
+        for _ in range(rng.randint(*errors)):
+            at = rng.randrange(len(read))
+            kind = rng.random()
+            if kind < 0.5:
+                read[at] = rng.choice("ACGT")
+            elif kind < 0.75:
+                read.insert(at, rng.choice("ACGT"))
+            else:
+                del read[at]
+        reads.append("".join(read))
+    return reads
+
+
+@pytest.mark.parametrize("errors, seed", [((0, 5), 21), ((2, 7), 22)])
+def test_trim_long_folds_keeps_the_same_piece_on_either_strand(errors, seed):
+    # every tie (windows as full, the median fold, the shorter side, arms as long) is broken the same way on either
+    # strand, as in shifia, so a read and its reverse complement keep the same sequence
+    from bit._native import trim_long_folds
+    reads = folded_reads(3000, errors, random.Random(seed))
+    given = trim_long_folds(reads)
+    flipped = trim_long_folds([rc(r) for r in reads])
+    differ = [i for i, (r, a, b) in enumerate(zip(reads, given, flipped))
+              if lesser_strand(r[a[0]:a[1]]) != lesser_strand(rc(r)[b[0]:b[1]])]
+    assert sum(a[2] > 0 for a in given) > 2500     # (most were cut)
+    assert differ == []
+
+
+def test_trim_long_folds_equal_arms_keep_the_same_one_on_either_strand(long_template):
+    # arms as long: the one whose sequence, on its lesser strand, is the lesser, whichever strand the read is on
+    # (the arms are cut back to their paired stretches, so what is kept is within the arm)
+    from bit._native import trim_long_folds
+    t = long_template
+    left, middle = t[:2000], t[2000:2200]
+    right = rc(left[:1000] + ("A" if left[1000] != "A" else "C") + left[1001:])    # as long, one base different
+    read = left + middle + right
+    kept = []
+    for r in (read, rc(read)):
+        s, e, f, _, _ = trim_long_folds([r])[0]
+        assert f == 1
+        kept.append(lesser_strand(r[s:e]))
+    assert kept[0] == kept[1]
+    lesser_arm = left if lesser_strand(left) < lesser_strand(right) else right
+    assert kept[0] in lesser_arm or kept[0] in rc(lesser_arm)
