@@ -224,14 +224,21 @@ def remove_previous_outputs(output_dir, outputs, run_record, inputs=(), files_on
 def check_if_output_dir_exists(output_dir, force_overwrite=False, outputs=(), run_record="command-execution-info.txt",
                                inputs=()):
     """
-    Stops if `output_dir` exists, unless `force_overwrite`: then the program's own earlier
-    outputs are removed from it (see remove_previous_outputs), and anything else there is kept.
+    Stops if `output_dir` exists and already holds any of this run's output names (`outputs`, or
+    `run_record`), unless `force_overwrite`: then the program's own earlier outputs are removed from it
+    (see remove_previous_outputs), and anything else there is kept. An existing directory holding none
+    of them (e.g., another output prefix's run) is used as it is, unless it's the current directory, one
+    holding it, home or the root. Without `outputs`, any existing directory stops the run unless forced.
     """
     if os.path.lexists(output_dir) and not Path(output_dir).is_dir():
         print(f"\n    {color_text(f'The output directory given is an existing file: {output_dir}', 'yellow')}")
         print("\n    Please specify a different output directory.")
         notify_premature_exit()
     if Path(output_dir).is_dir():
+        # (the current directory, one holding it, home and the root are still never written into without -F)
+        if outputs and not is_protected_dir(Path(output_dir)) and \
+                not any(os.path.lexists(Path(output_dir) / name) for name in [*outputs, run_record]):
+            return
         if not force_overwrite:
             print(f"\n    {color_text(f'Output directory already exists: {output_dir}', 'yellow')}")
             print("\n    Please specify a different output directory or add the `-F/--force-overwrite` flag"

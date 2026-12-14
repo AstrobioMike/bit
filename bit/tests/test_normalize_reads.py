@@ -498,8 +498,8 @@ def test_empty_input(tmp_path):
 
 
 def test_summary_rows(tmp_path, rng):
-    counts, paths = run(tmp_path, sample_reads(rand_seq(3000, rng), 20, "g", rng))
-    rows = dict(l.rstrip("\n").split("\t") for l in open(paths["summary"]))
+    counts, paths = run(tmp_path, sample_reads(rand_seq(3000, rng), 20, "g", rng), detailed_summary_table=True)
+    rows = dict(l.rstrip("\n").split("\t") for l in open(paths["summary_table"]))
     assert rows["measure"] == "value" and int(rows["reads_or_pairs_in"]) == counts.reads_or_pairs_in
     assert "median_depth_in" in rows and not [r for r in rows if "sketch" in r or "count_table" in r]
     assert counts.sketch_bytes > 0 and 0 < counts.sketch_fill < 1 and counts.duplicate_set_bytes > 0
@@ -579,15 +579,13 @@ Pages purgeable:                           1000.
 
 def test_output_paths_prefix():
     p = output_paths("d", "s1-", paired=True, fastq=False)
-    assert p["r1"].endswith("d/s1-normalized_R1.fasta.gz") and p["summary"].endswith("d/s1-summary.tsv")
+    assert p["r1"].endswith("d/s1-normalized_R1.fasta.gz") and p["summary"].endswith("d/s1-summary.txt")
+    assert p["summary_table"].endswith("d/s1-detailed-summary.tsv")
 
 
 def test_output_prefix_gets_a_dash_unless_it_ends_in_one():
-    assert output_paths("d", "s1")["summary"].endswith("d/s1-summary.tsv")
-    assert output_paths("d", "s1_")["summary"].endswith("d/s1_summary.tsv")
-    assert output_paths("d", "")["summary"].endswith("d/summary.tsv")
-    from bit.modules import find_overrep, match_reads
-    for module in (find_overrep, match_reads):
+    from bit.modules import find_overrep, match_reads, normalize_reads
+    for module in (find_overrep, match_reads, normalize_reads):
         assert module.output_paths("d", "s1")["summary"].endswith("d/s1-summary.txt")
         assert module.output_paths("d", "s1_")["summary"].endswith("d/s1_summary.txt")
         assert module.output_paths("d", "")["summary"].endswith("d/summary.txt")
@@ -601,10 +599,17 @@ def test_cli(tmp_path, rng):
     out = tmp_path / "cli"
     result = run_cli(["bit", "normalize-reads", "-i", str(tmp_path / "r1.fq"), "-I", str(tmp_path / "r2.fq"),
                       "-o", str(out), "-d", "20", "-j", "1", "--depth-table", "-m", "0.01"])
-    assert "pairs kept" in result.stdout and "judged sequencing errors" in result.stdout
+    # only reads in and kept on the screen; those and the rest in summary.txt, the table only when asked for
+    assert "pairs kept" in result.stdout and "judged sequencing errors" not in result.stdout
+    summary = (out / "summary.txt").read_text()
+    assert "pairs kept" in summary and "judged sequencing errors" in summary and "k-mer depth of" in summary
     assert sorted(p.name for p in out.iterdir()) == ["command-execution-info.txt", "depths.tsv.gz",
                                                      "normalized_R1.fastq.gz", "normalized_R2.fastq.gz",
-                                                     "summary.tsv"]
+                                                     "summary.txt"]
+    result = run_cli(["bit", "normalize-reads", "-i", str(tmp_path / "r1.fq"), "-I", str(tmp_path / "r2.fq"),
+                      "-o", str(tmp_path / "cli2"), "-d", "20", "-j", "1", "--detailed-summary-table", "-m", "0.01"])
+    assert "Detailed summary table written to" in result.stdout
+    assert (tmp_path / "cli2" / "detailed-summary.tsv").read_text().startswith("measure\tvalue\nreads_or_pairs_in")
 
 
 def test_cli_warns_when_counting_runs_out_of_room(tmp_path, rng):
@@ -618,7 +623,7 @@ def test_cli_warns_when_counting_runs_out_of_room(tmp_path, rng):
     # (this table is completely full: not "slightly")
     assert "output is less accurate than it otherwise would have been" in text
     assert result.stdout.rindex("--memory") > result.stdout.index("Summary written to")
-    assert (tmp_path / "o" / "normalized.fastq.gz").exists() and (tmp_path / "o" / "summary.tsv").exists()
+    assert (tmp_path / "o" / "normalized.fastq.gz").exists() and (tmp_path / "o" / "summary.txt").exists()
     # with room, no warning
     result = run_cli(["bit", "normalize-reads", "-i", str(tmp_path / "r.fq"), "-o", str(tmp_path / "o2"),
                       "-j", "1", "-d", "5", "-m", "0.01"])
@@ -699,8 +704,8 @@ def test_same_input_same_sketch_and_reads_every_run(tmp_path, rng, monkeypatch):
         out = tmp_path / f"out{i}"
         out.mkdir()
         counts, paths = normalize(str(tmp_path / "r1.fq.gz"), str(tmp_path / "r2.fq.gz"), str(out),
-                                  target_depth=20, show_progress=False)
-        rows = dict(l.rstrip("\n").split("\t") for l in open(paths["summary"]))
+                                  target_depth=20, detailed_summary_table=True, show_progress=False)
+        rows = dict(l.rstrip("\n").split("\t") for l in open(paths["summary_table"]))
         runs.append((counts.sketch_bytes, counts.sketch_restarts, counts.sketch_fill, rows["thinned_reads_with_errors"],
                      read_names(paths["r1"]), read_names(paths["r2"])))
     assert runs[0][1] >= 1 and len(runs[0][4]) > 0
@@ -856,8 +861,9 @@ def test_clustered_errors_are_still_errors(tmp_path, rng):
 
 
 def test_summary_has_the_new_measures(tmp_path, rng):
-    counts, paths = run(tmp_path, sample_reads(rand_seq(3000, rng), 60, "g", rng), target_depth=20)
-    rows = dict(l.rstrip("\n").split("\t") for l in open(paths["summary"]))
+    counts, paths = run(tmp_path, sample_reads(rand_seq(3000, rng), 60, "g", rng), target_depth=20,
+                        detailed_summary_table=True)
+    rows = dict(l.rstrip("\n").split("\t") for l in open(paths["summary_table"]))
     # the deciding depth (the 25th percentile) is at or under the typical one (the median)
     assert int(rows["depth_low_median_in"]) <= int(rows["median_depth_in"])
     assert int(rows["depth_low_median_out"]) <= int(rows["median_depth_out"])
@@ -892,11 +898,11 @@ def test_adapters_not_built_in_are_found_in_the_pairs(tmp_path, rng):
         r1.append((f"p{i}", (frag + a1)[:100], "F" * len((frag + a1)[:100])))
         back = frag.translate(comp)[::-1] + a2
         r2.append((f"p{i}", back[:100], "F" * len(back[:100])))
-    counts, paths = run(tmp_path, r1, r2, target_depth=1000)
+    counts, paths = run(tmp_path, r1, r2, target_depth=1000, detailed_summary_table=True)
     # (read 2's as far as at least 20 pairs read into it)
     assert counts.adapters_found["found_in_read_1"] == a1
     assert a2.startswith(counts.adapters_found["found_in_read_2"]) and len(counts.adapters_found["found_in_read_2"]) >= 30
-    rows = dict(l.rstrip("\n").split("\t") for l in open(paths["summary"]))
+    rows = dict(l.rstrip("\n").split("\t") for l in open(paths["summary_table"]))
     assert rows["adapter_found_in_read_1"] == a1
     for path, adapter in ((paths["r1"], a1), (paths["r2"], a2)):
         names, seqs = read_names(path), read_seqs(path)
@@ -929,7 +935,7 @@ def test_cli_force_replaces_only_its_own_outputs(tmp_path, rng):
 
     run_cli_here(base + ["--depth-table"])
     assert sorted(p.name for p in out.iterdir()) == ["command-execution-info.txt", "depths.tsv.gz",
-                                                     "normalized.fastq.gz", "summary.tsv"]
+                                                     "normalized.fastq.gz", "summary.txt"]
 
     # an existing output dir stops the run without -F
     rerun = run_cli_here(base, check=False)
@@ -941,18 +947,19 @@ def test_cli_force_replaces_only_its_own_outputs(tmp_path, rng):
     (out / "my-notes.txt").write_text("mine")
     (out / "my-dir").mkdir()
     (out / "my-dir" / "keep.txt").write_text("mine")
-    (out / "summary.tsv").write_text("stale")
+    (out / "summary.txt").write_text("stale")
     run_cli_here(base + ["-F"])
     assert sorted(p.name for p in out.iterdir()) == ["command-execution-info.txt", "my-dir", "my-notes.txt",
-                                                     "normalized.fastq.gz", "summary.tsv"]
+                                                     "normalized.fastq.gz", "summary.txt"]
     assert (out / "my-dir" / "keep.txt").read_text() == "mine"
-    assert (out / "summary.tsv").read_text().startswith("measure")
+    assert (out / "summary.txt").read_text() != "stale"
 
-    # -O prepends to every output name; another prefix's outputs aren't this run's, so they stay too
-    run_cli_here(base + ["-F", "-O", "s1-"])
+    # -O prepends to every output name; another prefix's outputs aren't this run's, so they stay too, and with none of
+    # this prefix's there yet, -F isn't needed
+    run_cli_here(base + ["-O", "s1-"])
     assert sorted(p.name for p in out.iterdir()) == [
         "command-execution-info.txt", "my-dir", "my-notes.txt", "normalized.fastq.gz",
-        "s1-command-execution-info.txt", "s1-normalized.fastq.gz", "s1-summary.tsv", "summary.tsv"]
+        "s1-command-execution-info.txt", "s1-normalized.fastq.gz", "s1-summary.txt", "summary.txt"]
 
 
 def test_cli_force_keeps_inputs_in_the_output_dir(tmp_path, rng):
@@ -1091,3 +1098,57 @@ def test_sequence_deeper_than_the_counts_go_is_normalized_again(tmp_path, rng):
     assert counts.reads_or_pairs_out == len(n1)
     # sequence under the ceiling is left as the first round had it
     assert sum(1 for x in n1 if x.startswith("low_")) == len(low[0])
+
+
+def _write_fastq_gz(path, recs):
+    with gzip.open(path, "wt") as f:
+        for name, seq, qual in recs:
+            f.write(f"@{name}\n{seq}\n+\n{qual}\n")
+
+
+def test_cli_reads_dir_normalizes_each_sample_under_its_own_name(tmp_path, rng):
+    reads = tmp_path / "reads"
+    reads.mkdir()
+    for sample in ("s1", "s2"):
+        r1s, r2s = sample_pairs(rand_seq(3000, rng), 30, sample, rng)
+        _write_fastq_gz(reads / f"{sample}_R1.fastq.gz", r1s)
+        _write_fastq_gz(reads / f"{sample}_R2.fastq.gz", r2s)
+    (reads / "notes.txt").write_text("not reads")
+    out = tmp_path / "out"
+    result = run_cli_here(["bit", "normalize-reads", "-r", str(reads), "-o", str(out), "-j", "1", "-m", "0.01"])
+    assert "2 samples found" in result.stdout
+    assert sorted(p.name for p in out.iterdir()) == [
+        "command-execution-info.txt",
+        "s1-normalized_R1.fastq.gz", "s1-normalized_R2.fastq.gz", "s1-summary.txt",
+        "s2-normalized_R1.fastq.gz", "s2-normalized_R2.fastq.gz", "s2-summary.txt"]
+    assert all(n.startswith("s1") for n in read_names(out / "s1-normalized_R1.fastq.gz"))
+    assert all(n.startswith("s2") for n in read_names(out / "s2-normalized_R2.fastq.gz"))
+    # any of the samples' outputs there already stops the run before any sample is done, without -F
+    (out / "s1-normalized_R1.fastq.gz").unlink()
+    rerun = run_cli_here(["bit", "normalize-reads", "-r", str(reads), "-o", str(out), "-j", "1"], check=False)
+    assert rerun.returncode != 0 and not (out / "s1-normalized_R1.fastq.gz").exists()
+
+
+def test_cli_reads_dir_single_end(tmp_path, rng):
+    reads = tmp_path / "reads"
+    reads.mkdir()
+    _write_fastq_gz(reads / "a.fq.gz", sample_reads(rand_seq(3000, rng), 20, "a", rng))
+    out = tmp_path / "out"
+    run_cli_here(["bit", "normalize-reads", "-r", str(reads), "--single-end", "-o", str(out), "-O", "x", "-j", "1",
+                  "-m", "0.01"])
+    assert sorted(p.name for p in out.iterdir()) == ["x-a-normalized.fastq.gz", "x-a-summary.txt",
+                                                     "x-command-execution-info.txt"]
+
+
+def test_cli_reads_dir_problems(tmp_path):
+    reads = tmp_path / "reads"
+    reads.mkdir()
+    (reads / "s1_R1.fastq.gz").write_bytes(gzip.compress(b""))
+    for extra, says in ((["-i", "x.fq"], "either as files"), (["-I", "x.fq"], "-I goes with -i"), ([], "s1' didn't have an R2")):
+        result = run_cli_here(["bit", "normalize-reads", "-r", str(reads), "-o", str(tmp_path / "o")] + extra, check=False)
+        assert result.returncode != 0 and says in result.stdout + result.stderr
+    result = run_cli_here(["bit", "normalize-reads", "-r", str(tmp_path / "empty"), "-o", str(tmp_path / "o")], check=False)
+    assert result.returncode != 0 and "isn't there" in result.stdout
+    (tmp_path / "empty").mkdir()
+    result = run_cli_here(["bit", "normalize-reads", "-r", str(tmp_path / "empty"), "-o", str(tmp_path / "o")], check=False)
+    assert result.returncode != 0 and "No reads were found" in " ".join(result.stdout.split())

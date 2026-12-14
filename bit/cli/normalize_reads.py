@@ -52,13 +52,15 @@ def build_parser(parent_subparsers=None, show_fine=False):
         are thinned to about the target. Each read is kept with a probability of about target / its depth, and reads holding a k-mer judged
         to be a likely error are kept at a tenth of the rate of those without one.
 
-        OUTPUTS: normalized_{R1,R2}.fastq.gz (or just normalized.fastq.gz, if single-end); a summary.tsv; if --depth-table
-        if provided, you also get a depths.tsv.gz which lists each kept read's typical k-mer depth in the whole input.
+        OUTPUTS: normalized_{R1,R2}.fastq.gz (or just normalized.fastq.gz, if single-end); a summary.txt; if --depth-table
+        is provided, you also get a depths.tsv.gz which lists each kept read's typical k-mer depth in the whole input; if
+        --detailed-summary-table is provided, a detailed-summary.tsv of the run's measures. With -r, each sample's outputs start with its sample ID
+        (e.g., sample-1-summary.txt).
         """
 
     description = detailed_desc if show_fine else desc
     formatter = ParagraphRichHelpFormatter if show_fine else CustomRichHelpFormatter
-    epilog = "Ex. usage: `bit normalize-reads -i R1.fastq.gz -I R2.fastq.gz -o normalized`"
+    epilog = "Ex. usage: `bit normalize-reads -i R1.fastq.gz -I R2.fastq.gz -o normalized` or `bit normalize-reads -r reads-dir/`"
 
     if parent_subparsers is not None:
         parser = parent_subparsers.add_parser(
@@ -75,15 +77,23 @@ def build_parser(parent_subparsers=None, show_fine=False):
             add_help=False
         )
 
-    required = parser.add_argument_group("Required Parameters")
+    required = parser.add_argument_group("Required Parameters (choose one input method)")
     general = parser.add_argument_group("General Parameters")
 
     required.add_argument(
         "-i",
         "--input-reads",
         metavar="<FILE>",
-        required=True,
-        help="Input reads (read 1 if paired), fastq or fasta, gzipped or not",
+        help="Input reads (read 1 if paired), fastq or fasta, gzipped or not (-i or -r is required)",
+    )
+
+    required.add_argument(
+        "-r",
+        "--reads-dir",
+        metavar="<DIR>",
+        help="Directory of gzipped fastq files (.fastq.gz or .fq.gz) to normalize, mates are paired by their "
+             "R1/R2 designations (e.g., sample-1_R1.fastq.gz and sample-1_R2.fastq.gz); each sample's outputs are named "
+             "starting with its unique file prefix (-i or -r is required)",
     )
 
     general.add_argument(
@@ -91,6 +101,12 @@ def build_parser(parent_subparsers=None, show_fine=False):
         "--input-reads-2",
         metavar="<FILE>",
         help="Input read 2 file if paired, fastq or fasta, gzipped or not",
+    )
+
+    general.add_argument(
+        "--single-end",
+        action="store_true",
+        help="Set this flag if the reads are single-end (when passing inputs through --reads-dir)",
     )
 
     general.add_argument(
@@ -171,6 +187,12 @@ def _add_fine_tuning_arguments(target, hidden=False):
         "--depth-table",
         action="store_true",
         help=h("Also write each kept read's k-mer depth (depths.tsv.gz)"),
+    )
+
+    target.add_argument(
+        "--detailed-summary-table",
+        action="store_true",
+        help=h("Also write a table of the run's measures (detailed-summary.tsv), more than summary.txt holds"),
     )
 
     target.add_argument(
@@ -273,21 +295,50 @@ def main():
         parser.error("--memory explicitly sets the memory to be used, while --max-memory caps the size estimated from the input; "
                      "they can't both be specified")
 
-    from bit.modules.general import check_read_files
-    from bit.modules.normalize_reads import normalize, setup_output_dir
+    if bool(args.input_reads) == bool(args.reads_dir):
+        parser.error("the input reads are given either as files (-i, and -I for read 2) or as a directory of them (-r)")
+    if args.reads_dir and args.input_reads_2:
+        parser.error("-I goes with -i; with -r, the mates are found in the directory")
+    if args.single_end and not args.reads_dir:
+        parser.error("--single-end goes with -r (with -i, giving no -I means single-end)")
+
+    from bit.modules.general import check_read_files, full_prefix
+    from bit.modules.normalize_reads import setup_output_dir, setup_output_dir_for_samples, samples_in_dir
     from bit._native import set_threads
 
-    inputs = [args.input_reads] + ([args.input_reads_2] if args.input_reads_2 else [])
-    check_read_files(args.input_reads, args.input_reads_2)
-    setup_output_dir(args.output_dir, args.output_prefix, args.force_overwrite,
-                     reconstruct_invocation(parser, args), inputs)
     set_threads(args.jobs)
+    if not args.reads_dir:
+        inputs = [args.input_reads] + ([args.input_reads_2] if args.input_reads_2 else [])
+        check_read_files(args.input_reads, args.input_reads_2)
+        setup_output_dir(args.output_dir, args.output_prefix, args.force_overwrite,
+                         reconstruct_invocation(parser, args), inputs)
+        _normalize_one(args, args.input_reads, args.input_reads_2, args.output_prefix)
+        return
+
+    # a directory of samples: each normalized in turn, its outputs named "<prefix><sample ID>-..."
+    samples = samples_in_dir(args.reads_dir, args.single_end)
+    prefixes = {sample: full_prefix(args.output_prefix) + sample for sample in samples}
+    for sample, (read_1, read_2) in samples.items():
+        check_read_files(read_1, read_2)
+    setup_output_dir_for_samples(args.output_dir, args.output_prefix, list(prefixes.values()), args.force_overwrite,
+                                 reconstruct_invocation(parser, args),
+                                 [p for pair in samples.values() for p in pair if p])
+    print(f"\n    {len(samples)} sample{'s' if len(samples) != 1 else ''} found in '{args.reads_dir}': "
+          f"{', '.join(samples)}")
+    for i, (sample, (read_1, read_2)) in enumerate(samples.items(), 1):
+        print(f"\n  Sample {sample} ({i} of {len(samples)})")
+        _normalize_one(args, read_1, read_2, prefixes[sample])
+
+
+def _normalize_one(args, read_1, read_2, output_prefix):
+
+    from bit.modules.normalize_reads import normalize
 
     counts, paths = normalize(
-        read_1=args.input_reads,
-        read_2=args.input_reads_2,
+        read_1=read_1,
+        read_2=read_2,
         output_dir=args.output_dir,
-        output_prefix=args.output_prefix,
+        output_prefix=output_prefix,
         target_depth=args.target_depth,
         k=args.kmer_size,
         density=args.density,
@@ -299,41 +350,19 @@ def main():
         error_share=args.error_share,
         trim_adapters=not args.no_adapter_trimming,
         depth_table=args.depth_table,
+        detailed_summary_table=args.detailed_summary_table,
     )
 
-    print_summary(counts, paths, paired=args.input_reads_2 is not None, sized_from_input=args.memory is None,
+    print_summary(counts, paths, paired=read_2 is not None, sized_from_input=args.memory is None,
                   max_memory_given=args.max_memory is not None)
 
 
 def print_summary(counts, paths, paired, sized_from_input=True, max_memory_given=False):
 
-    unit = "pairs" if paired else "reads"
-    n = max(counts.reads_or_pairs_in, 1)
-    b = max(counts.bases_in, 1)
+    from bit.modules.normalize_reads import summary_lines
     print()
-    print(f"        {counts.reads_or_pairs_in:,} {unit} in ({counts.bases_in:,} bases)")
-    print(f"        {counts.reads_or_pairs_out:,} {unit} kept ({100 * counts.reads_or_pairs_out / n:.2f}%; "
-          f"{100 * counts.bases_out / b:.2f}% of bases)")
-    if counts.reads_adapter_trimmed or counts.reads_poly_g_trimmed:
-        print(f"        {counts.reads_adapter_trimmed:,} reads trimmed of adapter read-through, "
-              f"{counts.reads_poly_g_trimmed:,} of poly-G tails ({counts.bases_trimmed:,} bases; "
-              f"--no-adapter-trimming skips this)")
-    for name, seq in counts.adapters_found.items():
-        print(f"        adapter found in the reads and trimmed too ({name.rsplit('_', 2)[-2]} {name[-1]}): {seq}")
-    if counts.too_short_after_trimming:
-        print(f"        {counts.too_short_after_trimming:,} {unit} too short after trimming dropped")
-    if counts.normalized_again_over_count_ceiling:
-        print(f"        {counts.normalized_again_over_count_ceiling:,} {unit} from sequence over 65,535-fold deep were normalized a second time for accuracy's sake")
-    if counts.reads_footprint_capped:
-        print(f"        {counts.reads_footprint_capped:,} {unit} with scattered low k-mers (a close strain's) kept at a lower rate")
-    if counts.no_anchors:
-        print(f"        {counts.no_anchors:,} {unit} with no usable k-mers (too short, or Ns) dropped")
-    print(f"        median k-mer depth {counts.median_depth_in:,} in the input, about "
-          f"{counts.median_depth_out:,} in what was kept")
-    print(f"        {100 * counts.error_share:.2f}% of k-mers judged sequencing errors")
-    if counts.quality_rule_on == 0:
-        print(f"        the reads' quality scores don't tell errors from the rest ({100 * counts.quality_check_error_kmers_above_q20:.0f}% of "
-              f"error k-mers are above Q20, {100 * counts.quality_check_solid_kmers_above_q20:.0f}% of the others), so they weren't used")
+    for line in summary_lines(counts, paired)[:2]:
+        print(f"        {line}")
     print()
     if paired:
         print(f"    Normalized pairs written to: '{paths['r1']}' and '{paths['r2']}'")
@@ -344,6 +373,8 @@ def print_summary(counts, paths, paired, sized_from_input=True, max_memory_given
     if "trimming" in paths:
         print(f"    What was trimmed written to: '{paths['trimming']}'")
     print(f"    Summary written to: '{paths['summary']}'")
+    if "summary_table" in paths:
+        print(f"    Detailed summary table written to: '{paths['summary_table']}'")
     if counts.sketch_too_full:
         from bit.modules.general import report_message
         from bit.modules.normalize_reads import less_accurate, memory_advice

@@ -260,6 +260,20 @@ def test_check_if_output_dir_exists_refuses_an_existing_file(tmp_path, capsys):
     assert f.read_text() == "mine"
 
 
+def test_check_if_output_dir_exists_without_this_runs_outputs_needs_no_force(tmp_path, capsys):
+
+    # e.g. another output prefix's run there: nothing of this run's would be overwritten
+    d = tmp_path / "outdir"
+    d.mkdir()
+    (d / "s1-summary.txt").write_text("other run's")
+    check_if_output_dir_exists(str(d), force_overwrite=False, outputs=OUTPUTS)   # no raise
+    assert (d / "s1-summary.txt").read_text() == "other run's"
+    (d / "summary.txt").write_text("this run's")
+    with pytest.raises(SystemExit):
+        check_if_output_dir_exists(str(d), force_overwrite=False, outputs=OUTPUTS)
+    assert "already exists" in capsys.readouterr().out
+
+
 def test_is_protected_dir_root(tmp_path, monkeypatch):
 
     monkeypatch.chdir(tmp_path)

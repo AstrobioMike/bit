@@ -1319,15 +1319,17 @@ impl AnchorCounts {
             (b + r.seq1.len() as u64 + r.seq2.as_ref().map_or(0, |s| s.len() as u64), n + 1 + r.seq2.is_some() as u64)
         });
         let mean_len = if mates > 0 { sampled as f64 / mates as f64 } else { 150.0 };
+        // the target as the k-mer depth it comes to; a minor branch's cap (with retain_rare_variants) is half of it
+        let target = kmer_target(target_depth as f64, self.k, mean_len);
         let rules = Rules {
             k: self.k,
             t: threshold(self.density),
-            target: kmer_target(target_depth as f64, self.k, mean_len),
+            target,
             novel_fraction,
             minor_ratio,
             minor_reads,
             minor_anchors,
-            minor_cap: (target_depth / 2).max(10).min(target_depth) as f64,
+            minor_cap: (target / 2.0).max(10.0).min(target),
             min_reads,
             error_share,
             // the rank floor and the footprint cap are off with the minor-branch rescue

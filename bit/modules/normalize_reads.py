@@ -32,7 +32,7 @@ Two passes:
      the rate of clean ones (clean ones a little more, so the count stays the same; reads with
      errors make up the rest only where clean ones are all kept). With retain_rare_variants (the quantile then 10% by default), a read with 2 or more
      solid anchors on a minor branch (in 3+ reads, at 2-50% of the read's typical depth: a
-     minority variant) is kept with at least probability (target / 2) / the branch's depth. A read with anchors but none solid (at most a read or
+     minority variant) is kept with at least probability (target / 2) / the branch's depth (target as a k-mer depth here). A read with anchors but none solid (at most a read or
      two's worth of anything) is kept. The coin comes from a hash of each read's own
      sequence, so what's kept doesn't depend on read order or threads (but for the sketch's
      measured size, which the input's order moves a little). Besides the sketch,
@@ -68,7 +68,7 @@ NEXTERA_READ_THROUGH = {
 }
 from bit.modules.general import (check_if_output_dir_exists, check_read_files, full_prefix, is_fastq, read_file_problem,
                                  log_command_run,
-                                 notify_premature_exit)
+                                 notify_premature_exit, report_message)
 
 TARGET_DEPTH = 100
 KMER_SIZE = 25
@@ -112,7 +112,7 @@ def output_paths(output_dir, output_prefix="", paired=True, fastq=True):
     """Output locations within `output_dir`, with `output_prefix` (see full_prefix) prepended to each name."""
     ext = "fastq.gz" if fastq else "fasta.gz"
     p = os.path.join(output_dir, full_prefix(output_prefix))
-    out = {"summary": f"{p}summary.tsv", "log": f"{p}command-execution-info.txt",
+    out = {"summary": f"{p}summary.txt", "summary_table": f"{p}detailed-summary.tsv", "log": f"{p}command-execution-info.txt",
            "depth_table": f"{p}depths.tsv.gz", "trimming": f"{p}adapters-trimmed.tsv"}
     if paired:
         out.update(r1=f"{p}normalized_R1.{ext}", r2=f"{p}normalized_R2.{ext}")
@@ -141,6 +141,38 @@ def setup_output_dir(output_dir, output_prefix, force_overwrite, full_cmd_execut
     log = output_paths(output_dir, output_prefix)["log"]
     check_if_output_dir_exists(output_dir, force_overwrite, all_output_names(output_prefix),
                                os.path.basename(log), inputs)
+    os.makedirs(output_dir, exist_ok=True)
+    log_command_run(full_cmd_executed, output_dir, log)
+
+
+def samples_in_dir(reads_dir, single_end=False):
+    """ {sample ID: (read 1, read 2 or None)} of the gzipped fastq files in `reads_dir`, mates paired by their R1/R2
+    designations (see bit.modules.input_parsing), or one file per sample when `single_end`; stops with a message when
+    the directory isn't there or holds none """
+    from bit.modules.input_parsing import get_input_reads_dict_from_dir, accepted_read_extensions
+    if not os.path.isdir(reads_dir):
+        report_message(f"The reads directory given isn't there: {reads_dir}", initial_indent="    ", subsequent_indent="    ")
+        notify_premature_exit()
+    found = get_input_reads_dict_from_dir(reads_dir, SE=single_end)
+    samples = {s: (pair["SE"], None) if single_end else (pair["R1"], pair["R2"]) for s, pair in found.items() if s}
+    if not samples:
+        what = ("files" if single_end else "pairs of files with R1/R2 designations (e.g., sample-1_R1.fastq.gz and "
+                "sample-1_R2.fastq.gz; add --single-end for single-end reads)")
+        report_message(f"No reads were found in '{reads_dir}': it needs gzipped fastq {what}, ending in "
+                       f"{' or '.join(accepted_read_extensions)}.", initial_indent="    ", subsequent_indent="    ")
+        notify_premature_exit()
+    return samples
+
+
+def setup_output_dir_for_samples(output_dir, output_prefix, sample_prefixes, force_overwrite, full_cmd_executed, inputs=()):
+    """
+    setup_output_dir for a directory of samples: checked once for every sample's outputs (so a run doesn't stop part of
+    the way through, or, with -F, leave an earlier run's outputs of one of them), and the command logged once, under
+    `output_prefix`.
+    """
+    log = output_paths(output_dir, output_prefix)["log"]
+    names = [os.path.basename(log)] + [n for p in sample_prefixes for n in all_output_names(p)]
+    check_if_output_dir_exists(output_dir, force_overwrite, names, os.path.basename(log), inputs)
     os.makedirs(output_dir, exist_ok=True)
     log_command_run(full_cmd_executed, output_dir, log)
 
@@ -303,9 +335,10 @@ def _run(desc, total, show_progress, fn, *args, **kwargs):
     print()
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
-    with tqdm(total=total, desc=desc, unit="B", unit_scale=True, unit_divisor=1024, ncols=80,
+    # (the label padded so the bars of both passes line up: "Counting: ", "Writing:  ")
+    with tqdm(total=total, unit="B", unit_scale=True, unit_divisor=1024, ncols=80,
               file=sys.stdout,
-              bar_format="    {l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}{postfix}]") as bar:
+              bar_format=f"    {desc + ':':<10}{{percentage:3.0f}}%|{{bar}}| {{n_fmt}}/{{total_fmt}} [{{elapsed}}{{postfix}}]") as bar:
         while thread.is_alive():
             thread.join(0.2)
             if prog.bytes < bar.n:  # counting started over with a bigger sketch
@@ -346,9 +379,9 @@ class Counts:
         # sized from the input, whether the sketch it wanted was more than max_sketch_bytes
         self.sketch_capped = False
 
-    # how the k-mer counting went (the table's size and how it was arrived at): not in summary.tsv
+    # how the k-mer counting went (the table's size and how it was arrived at): not in detailed-summary.tsv
     NOT_IN_SUMMARY = {"sketch_bytes", "sketch_initial_bytes", "sketch_restarts", "sketch_fill", "duplicate_set_bytes"}
-    # summary.tsv's names where they differ from the fields'
+    # detailed-summary.tsv's names where they differ from the fields'
     SUMMARY_NAMES = {"normalized_again_over_count_ceiling": "normalized_a_second_time"}
 
     @property
@@ -383,7 +416,7 @@ def normalize(read_1, read_2=None, output_dir="normalize-reads", output_prefix="
               target_depth=TARGET_DEPTH, k=KMER_SIZE, density=DENSITY,
               novel_fraction=None, retain_rare_variants=False, min_reads=MIN_READS,
               sketch_bytes=None, memory=None, max_memory=None, depth_table=False, seed=SEED,
-              error_share=ERROR_SHARE, trim_adapters=True, show_progress=True):
+              error_share=ERROR_SHARE, trim_adapters=True, detailed_summary_table=False, show_progress=True):
     """
     Writes the normalized reads to output_dir and returns (Counts, output paths). With
     read_2, mates are judged and kept together. Without sketch_bytes the sketch is sized from
@@ -433,7 +466,7 @@ def normalize(read_1, read_2=None, output_dir="normalize-reads", output_prefix="
         0.3 * target / low), so the minor strain ends near 0.3x the target rather than at it (a
         strain over the target is otherwise thinned to the target, the same as the abundant one).
         Reads with a stretch are judged as usual, and the cap is off with retain_rare_variants
-        (which trades exactly this blending for more recovery). summary.tsv's
+        (which trades exactly this blending for more recovery). detailed-summary.tsv's
         reads_footprint_capped counts the reads it applied to. Mismatches in an abundant strain's contigs from a 1:10 relative
         at 0.5% divergence fell to bbnorm default's level with recovery unchanged.
     """
@@ -451,6 +484,8 @@ def normalize(read_1, read_2=None, output_dir="normalize-reads", output_prefix="
     table = paths["depth_table"] if depth_table else None
     if not depth_table:
         del paths["depth_table"]
+    if not detailed_summary_table:
+        del paths["summary_table"]
     # retain_rare_variants: minor branches from 2 anchors at 2-50% of the typical depth, with reads judged by their 10%
     # least-covered anchors; it kept 2-36 points more of close relatives' variant reads and, on a gut subset normalized
     # to 8x, metaSPAdes covered more of the all-reads assembly at >= 20x (95.9 / 86.7% vs 92.2 / 79.1%), but contigs
@@ -481,7 +516,7 @@ def normalize(read_1, read_2=None, output_dir="normalize-reads", output_prefix="
         settings = dict(novel_fraction=novel_fraction, minor_anchors=minor_anchors, min_reads=min_reads, seed=seed,
                         error_share=error_share)
         over_1, over_2 = out_1 + OVER_SUFFIX, (out_2 + OVER_SUFFIX if paired else None)
-        totals = _run("Writing ", total, show_progress, counted.normalize,
+        totals = _run("Writing", total, show_progress, counted.normalize,
                       read_1, read_2, out_1, out_2, target_depth,
                       depth_table=table, over_1=over_1, over_2=over_2, **settings)
         projection_capped = counted.projection_capped
@@ -501,7 +536,10 @@ def normalize(read_1, read_2=None, output_dir="normalize-reads", output_prefix="
         _write_trimming(paths["trimming"], counts.trimmed_for, adapters, found)
     else:
         del paths["trimming"]
-    _write_summary(paths["summary"], counts.rows())
+    with open(paths["summary"], "w") as out:
+        out.write("\n".join(summary_lines(counts, paired)) + "\n")
+    if detailed_summary_table:
+        _write_summary(paths["summary_table"], counts.rows())
     return counts, paths
 
 
@@ -536,7 +574,7 @@ def _normalize_again(native, totals, out_1, out_2, over_1, over_2, k, density, t
                            int(default_sketch_bytes(overs)), adapters=None, max_sketch_bytes=None)
             again_1, again_2 = over_1 + ".out", (over_2 + ".out" if over_2 else None)
             next_1, next_2 = over_1 + ".next", (over_2 + ".next" if over_2 else None)
-            again = _run("Writing ", size, show_progress, counted.normalize, over_1, over_2, again_1, again_2,
+            again = _run("Writing", size, show_progress, counted.normalize, over_1, over_2, again_1, again_2,
                          target_depth, over_1=next_1, over_2=next_2, **{**settings, "seed": settings["seed"] + again_round})
             del counted
             for out, part in ((out_1, again_1), (out_2, again_2)):
@@ -627,6 +665,40 @@ def _write_trimming(path, trimmed_for, adapters, found):
                 note = ("adapter following the DNA fragment in the read" if len(names) == 1 else
                         "one of these adapters, which start the same: the read ended too soon into it to tell which")
             out.write(f"{name}\t{reads}\t{bases}\t{source}\t{seq}\t{note}\n")
+
+
+def summary_lines(counts, paired):
+    """ the run in a few lines (summary.txt; the first two are also printed): reads in and kept, what was trimmed and
+    dropped, the depth aimed at, and how many k-mers were judged errors """
+    unit = "pairs" if paired else "reads"
+    n = max(counts.reads_or_pairs_in, 1)
+    b = max(counts.bases_in, 1)
+    lines = [f"{counts.reads_or_pairs_in:,} {unit} in ({counts.bases_in:,} bases)",
+             f"{counts.reads_or_pairs_out:,} {unit} kept ({100 * counts.reads_or_pairs_out / n:.2f}%; "
+             f"{100 * counts.bases_out / b:.2f}% of bases)"]
+    if counts.reads_adapter_trimmed or counts.reads_poly_g_trimmed:
+        lines.append(f"{counts.reads_adapter_trimmed:,} reads trimmed of adapter read-through, "
+                     f"{counts.reads_poly_g_trimmed:,} of poly-G tails ({counts.bases_trimmed:,} bases)")
+    for name, seq in counts.adapters_found.items():
+        lines.append(f"adapter found in the reads and trimmed too ({name.rsplit('_', 2)[-2]} {name[-1]}): {seq}")
+    if counts.too_short_after_trimming:
+        lines.append(f"{counts.too_short_after_trimming:,} {unit} too short after trimming dropped")
+    if counts.normalized_again_over_count_ceiling:
+        lines.append(f"{counts.normalized_again_over_count_ceiling:,} {unit} from sequence over 65,535-fold deep were "
+                     f"normalized a second time for accuracy's sake")
+    if counts.reads_footprint_capped:
+        lines.append(f"{counts.reads_footprint_capped:,} {unit} with scattered low k-mers (a close strain's) kept at a lower rate")
+    if counts.no_anchors:
+        lines.append(f"{counts.no_anchors:,} {unit} with no usable k-mers (too short, or Ns) dropped")
+    if counts.mean_read_length and counts.kmer_depth_aimed_at:
+        lines.append(f"mean read length {counts.mean_read_length:.1f}, so the target read depth is a k-mer depth of "
+                     f"{counts.kmer_depth_aimed_at:.1f}")
+    lines.append(f"median k-mer depth {counts.median_depth_in:,} in the input, about {counts.median_depth_out:,} in what was kept")
+    lines.append(f"{100 * counts.error_share:.2f}% of k-mers judged sequencing errors")
+    if counts.quality_rule_on == 0:
+        lines.append(f"the reads' quality scores don't tell errors from the rest ({100 * counts.quality_check_error_kmers_above_q20:.0f}% of "
+                     f"error k-mers are above Q20, {100 * counts.quality_check_solid_kmers_above_q20:.0f}% of the others), so they weren't used")
+    return lines
 
 
 def _write_summary(path, rows):
