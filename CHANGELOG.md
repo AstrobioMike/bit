@@ -17,6 +17,8 @@
 ## v2.16.1 (NOT YET RELEASED)
 
 ### Changed
+- `bit normalize-reads`, `bit filter-foldbacks`, and `bit find-overrep-seqs`
+  - what was `-j/--jobs` is now (more appropriately) `-t/--threads`
 - `bit run-wf magrec` and `bit run-wf metagenomics`
   - taxonomy (GTDB-Tk, or bit-tax-db on macOS) is now assigned to every bin and listed in the bins overview, so bins that aren't MAGs still get a tax-assignment attempted (though not as solid on those with poor quality estimates) `--taxonomy-on-MAGs-only` will run taxonomic assignment on MAGs only
 

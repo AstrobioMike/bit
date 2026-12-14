@@ -112,12 +112,12 @@ def build_parser(parent_subparsers=None, show_fine=False):
     )
 
     general.add_argument(
-        "-j",
-        "--jobs",
+        "-t",
+        "--threads",
         metavar="<INT>",
         type=int,
-        default=5,
-        help="Number of threads to use (default: 5)",
+        default=10,
+        help="Number of threads to use (default: 10)",
     )
 
     add_force(general)
@@ -190,8 +190,8 @@ def main():
 
     args = parser.parse_args()
 
-    if args.jobs < 1:
-        parser.error("--jobs must be 1 or greater")
+    if args.threads < 1:
+        parser.error("--threads must be 1 or greater")
     if args.min_length is not None and args.min_length < 1:
         parser.error("--min-length must be 1 or greater")
     if args.hifi and args.input_reads_2:
@@ -209,7 +209,7 @@ def main():
     check_read_files(args.input_reads, args.input_reads_2)
     setup_output_dir(args.output_dir, args.output_prefix, args.force_overwrite,
                      reconstruct_invocation(parser, args), inputs=read_paths)
-    set_threads(args.jobs)
+    set_threads(args.threads)
 
     counts, paths = filter_foldbacks(
         read_1=args.input_reads,

@@ -108,12 +108,12 @@ def build_parser(parent_subparsers=None, show_fine=False):
     )
 
     general.add_argument(
-        "-j",
-        "--jobs",
+        "-t",
+        "--threads",
         metavar="<INT>",
         type=int,
-        default=5,
-        help="Number of threads to use (default: 5)",
+        default=10,
+        help="Number of threads to use (default: 10)",
     )
 
     add_force(general)
@@ -246,8 +246,8 @@ def main():
         parser.error("--kmer-size must be between 7 and 12")
     if args.max_len < args.kmer_size:
         parser.error("--max-len must be at least the k-mer size")
-    if args.jobs < 1:
-        parser.error("--jobs must be 1 or greater")
+    if args.threads < 1:
+        parser.error("--threads must be 1 or greater")
     if args.max_reads_for_discovery < 0:
         parser.error("--max-reads-for-discovery must be 0 or greater")
     if args.no_discovery and not args.seqs_to_count:
@@ -293,7 +293,7 @@ def run(args, read_paths):
         max_diff=args.max_diff,
         max_len=args.max_len,
         adapters=load_adapters(args.adapters, use_builtin=not args.no_builtin_adapter_trim),
-        jobs=args.jobs,
+        threads=args.threads,
         max_reads_for_discovery=args.max_reads_for_discovery,
         seqs_to_count=load_seqs_to_count(args.seqs_to_count) if args.seqs_to_count else None,
         end_overlaps=not args.no_end_overlaps,

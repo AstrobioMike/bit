@@ -137,7 +137,7 @@ def test_cli_prefixes_share_an_output_dir(tmp_path, template):
     write_fastq(tmp_path / "r2.fq", [p[1] for p in pairs])
     out = tmp_path / "out"
     cmd = ["bit", "filter-foldbacks", "-i", str(tmp_path / "r1.fq"), "-I", str(tmp_path / "r2.fq"),
-           "-o", str(out), "-j", "1"]
+           "-o", str(out), "-t", "1"]
     run_cli_here(cmd + ["-O", "s1"])
     run_cli_here(cmd + ["-O", "s2"])
     names = sorted(p.name for p in out.iterdir())
@@ -158,7 +158,7 @@ def test_cli_force_overwrite_keeps_files_it_didnt_write(tmp_path, template):
     write_fastq(tmp_path / "r2.fq", [p[1] for p in pairs])
     out = tmp_path / "out"
     cmd = ["bit", "filter-foldbacks", "-i", str(tmp_path / "r1.fq"), "-I", str(tmp_path / "r2.fq"),
-           "-o", str(out), "-j", "1"]
+           "-o", str(out), "-t", "1"]
     run_cli_here(cmd)
     names = sorted(p.name for p in out.iterdir())
     (out / "my-notes.txt").write_text("mine")
@@ -175,13 +175,13 @@ def test_cli_force_overwrite_keeps_files_it_didnt_write(tmp_path, template):
 
     # input reads kept beside the outputs stay too
     (out / "r1.fq").write_text((tmp_path / "r1.fq").read_text())
-    run_cli_here(["bit", "filter-foldbacks", "-i", str(out / "r1.fq"), "-o", str(out), "-F", "-j", "1"])
+    run_cli_here(["bit", "filter-foldbacks", "-i", str(out / "r1.fq"), "-o", str(out), "-F", "-t", "1"])
     assert (out / "r1.fq").read_text() == (tmp_path / "r1.fq").read_text() and (out / "my-notes.txt").exists()
 
     # with a prefix, its own files may be replaced in the current directory
     (tmp_path / "work").mkdir()
     write_fastq(tmp_path / "work" / "r.fq", [p[0] for p in pairs])
-    prefixed = ["bit", "filter-foldbacks", "-i", "r.fq", "-o", ".", "-O", "s1", "-j", "1"]
+    prefixed = ["bit", "filter-foldbacks", "-i", "r.fq", "-o", ".", "-O", "s1", "-t", "1"]
     run_cli_here(prefixed, cwd=tmp_path / "work")
     run_cli_here(prefixed + ["-F"], cwd=tmp_path / "work")
     assert (tmp_path / "work" / "r.fq").exists() and (tmp_path / "work" / "s1-summary.tsv").exists()
@@ -209,7 +209,7 @@ def test_mismatched_mates_stop_the_run(tmp_path, template):
     write_fastq(tmp_path / "r1.fq", [p[0] for p in pairs])
     write_fastq(tmp_path / "r2.fq", [p[1] for p in pairs[::-1]])
     result = run_cli_here(["bit", "filter-foldbacks", "-i", str(tmp_path / "r1.fq"), "-I", str(tmp_path / "r2.fq"),
-                           "-o", str(tmp_path / "o"), "-j", "1"], check=False)
+                           "-o", str(tmp_path / "o"), "-t", "1"], check=False)
     assert result.returncode != 0
     assert "Read names don't match" in result.stdout
 
@@ -220,7 +220,7 @@ def test_cli(tmp_path, template):
     write_fastq(tmp_path / "r2.fq", [p[1] for p in pairs])
     out = tmp_path / "cli"
     result = run_cli(["bit", "filter-foldbacks", "-i", str(tmp_path / "r1.fq"),
-                      "-I", str(tmp_path / "r2.fq"), "-o", str(out), "-j", "1"])
+                      "-I", str(tmp_path / "r2.fq"), "-o", str(out), "-t", "1"])
     assert "pairs scanned" in result.stdout
     # no fold-back pairs: no mates file, and no line pointing to one
     assert "Mates of fold-back pairs" not in result.stdout
@@ -309,7 +309,7 @@ def test_cli_hifi(tmp_path, long_template):
     write_fastq(tmp_path / "hifi.fq", [("fold", folded, "I" * len(folded))])
     out = tmp_path / "cli"
     result = run_cli_here(["bit", "filter-foldbacks", "--hifi", "-i", str(tmp_path / "hifi.fq"),
-                           "-o", str(out), "-j", "1"])
+                           "-o", str(out), "-t", "1"])
     assert "reads cut at a fold" in result.stdout and "gap between the arms" in result.stdout
     assert sorted(p.name for p in out.iterdir()) == ["command-execution-info.txt",
                                                      "filtered.fastq.gz", "summary.tsv"]

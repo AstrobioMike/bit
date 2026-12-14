@@ -137,12 +137,12 @@ def build_parser(parent_subparsers=None, show_fine=False):
     )
 
     general.add_argument(
-        "-j",
-        "--jobs",
+        "-t",
+        "--threads",
         metavar="<INT>",
         type=int,
-        default=5,
-        help="Number of threads to use (default: 5)",
+        default=10,
+        help="Number of threads to use (default: 10)",
     )
 
     add_force(general)
@@ -274,8 +274,8 @@ def main():
 
     args = parser.parse_args()
 
-    if args.jobs < 1:
-        parser.error("--jobs must be 1 or greater")
+    if args.threads < 1:
+        parser.error("--threads must be 1 or greater")
     if args.target_depth < 1:
         parser.error("--target-depth must be 1 or greater")
     if not (15 <= args.kmer_size <= 31 and args.kmer_size % 2 == 1):
@@ -308,7 +308,7 @@ def main():
     from bit.modules.normalize_reads import setup_output_dir, setup_output_dir_for_samples, samples_in_dir
     from bit._native import set_threads
 
-    set_threads(args.jobs)
+    set_threads(args.threads)
     if not args.reads_dir:
         from bit.modules.normalize_reads import sample_id_of
         inputs = [args.input_reads] + ([args.input_reads_2] if args.input_reads_2 else [])

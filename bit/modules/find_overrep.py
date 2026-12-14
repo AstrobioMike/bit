@@ -761,14 +761,14 @@ def load_seqs_to_count(path):
 
 
 def find_overrep(read_paths, k=DEFAULT_K, min_perc=DEFAULT_MIN_PERC, min_fold=DEFAULT_MIN_FOLD,
-                 max_diff=DEFAULT_MAX_DIFF, max_len=DEFAULT_MAX_LEN, adapters=None, jobs=None,
+                 max_diff=DEFAULT_MAX_DIFF, max_len=DEFAULT_MAX_LEN, adapters=None, threads=None,
                  max_reads_for_discovery=DEFAULT_MAX_READS_FOR_DISCOVERY, seqs_to_count=None, end_overlaps=True,
                  discover=True, verbose=False):
     """
     Finds and counts overrepresented sequences in reads (see module notes). Returns a dict
     with the found sequences, the adapters used (built-in and given), and the
     tallies. `min_perc` is the percent of reads a sequence must be in (as a fraction, `min_frac`,
-    everywhere below). `jobs` sets the threads used (once per process; all cores if never set). Only the
+    everywhere below). `threads` sets the threads used (once per process; all cores if never set). Only the
     first `max_reads_for_discovery` reads of each file (0: all) are used to find the sequences;
     counting them (the last pass) always uses all reads. `seqs_to_count` ({name: sequence},
     IUPAC codes allowed) are counted too, and always reported, before what's found; a found
@@ -783,8 +783,8 @@ def find_overrep(read_paths, k=DEFAULT_K, min_perc=DEFAULT_MIN_PERC, min_fold=DE
     min_frac = min_perc / 100
     if not discover and not seqs_to_count:
         raise ValueError("With the search for overrepresented sequences off, sequences to count need to be given.")
-    if jobs:
-        native.set_threads(jobs)
+    if threads:
+        native.set_threads(threads)
     adapters = dict(BUILTIN_ADAPTERS) if adapters is None else dict(adapters)
     run = with_progress_bar(read_paths) if verbose else quietly
     say = print if verbose else (lambda *a, **kw: None)

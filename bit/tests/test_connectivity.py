@@ -425,9 +425,13 @@ def test_a_first_run_checks_the_conda_channels(setup, snakemake, conda_defaults,
     given = ("classify-seqs", "-f", str(genomes_dir), "-d", str(tmp_path / "dbs"), "-o", str(tmp_path / "out"))
 
     asked = answering(monkeypatch, "conda.anaconda.org")
+    # (creating it without the channels is tried first; here that doesn't work either)
+    without = MagicMock(return_value={"bit-classify-seqs": ["PackagesNotFoundError: diamond=2.2"]})
+    monkeypatch.setattr(smk, "create_known_envs_without_channels", without)
     with planned(env_file("classify-seqs.yaml")), pytest.raises(SystemExit):
         run_cli(monkeypatch, *given)
     out = said(capsys)
+    without.assert_called_once()
     assert "The internet is reachable, but conda.anaconda.org isn't answering right now" in out
     assert "You can try again later, or run this from a machine or network that can access the site(s)." in out
     assert "reference database" not in out            # none is missing

@@ -100,7 +100,7 @@ if run_normalize:
             """
             memory_args=$(python -c "from bit.modules.normalize_reads import memory_args_within_assemble as m; print(m({params.memory}, {params.max_memory}, {params.concurrent}))")
             bit normalize-reads -i {input.R1} -I {input.R2} -o {params.output_dir} -O {params.prefix} \
-                          -j {params.threads} {params.target_depth} $memory_args -F > {log} 2>&1
+                          -t {params.threads} {params.target_depth} $memory_args -F > {log} 2>&1
             """
 else:
     post_normalize_reads_dict = post_fastp_reads_dict

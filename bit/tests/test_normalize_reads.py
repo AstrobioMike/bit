@@ -598,7 +598,7 @@ def test_cli(tmp_path, rng):
     write_fastq(tmp_path / "sample-1_R2.fq", r2s)
     out = tmp_path / "cli"
     result = run_cli(["bit", "normalize-reads", "-i", str(tmp_path / "sample-1_R1.fq"), "-I", str(tmp_path / "sample-1_R2.fq"),
-                      "-o", str(out), "-d", "20", "-j", "1", "--depth-table", "-m", "0.01"])
+                      "-o", str(out), "-d", "20", "-t", "1", "--depth-table", "-m", "0.01"])
     # only reads in and kept on the screen; those and the rest in summary.txt, the table only when asked for
     assert "pairs kept" in result.stdout and "judged sequencing errors" not in result.stdout
     # (named with the input's sample ID, without -O)
@@ -608,7 +608,7 @@ def test_cli(tmp_path, rng):
                                                      "sample-1-normalized_R1.fastq.gz", "sample-1-normalized_R2.fastq.gz",
                                                      "sample-1-summary.txt"]
     result = run_cli(["bit", "normalize-reads", "-i", str(tmp_path / "sample-1_R1.fq"), "-I", str(tmp_path / "sample-1_R2.fq"),
-                      "-o", str(tmp_path / "cli2"), "-d", "20", "-j", "1", "--detailed-summary-table", "-m", "0.01"])
+                      "-o", str(tmp_path / "cli2"), "-d", "20", "-t", "1", "--detailed-summary-table", "-m", "0.01"])
     assert "Detailed summary table written to" in result.stdout
     assert (tmp_path / "cli2" / "sample-1-detailed-summary.tsv").read_text().startswith("measure\tvalue\nreads_or_pairs_in")
 
@@ -618,7 +618,7 @@ def test_cli_warns_when_counting_runs_out_of_room(tmp_path, rng):
     # --memory to use
     write_fastq(tmp_path / "r.fq", sample_reads(rand_seq(20000, rng), 30, "g", rng))
     result = run_cli(["bit", "normalize-reads", "-i", str(tmp_path / "r.fq"), "-o", str(tmp_path / "o"),
-                      "-j", "1", "-d", "5", "-m", "0.00001"])
+                      "-t", "1", "-d", "5", "-m", "0.00001"])
     text = " ".join(result.stdout.split())
     assert "k-mer count table ended up too small for this input" in text and "as set by --memory" in text
     # (this table is completely full: not "slightly")
@@ -627,7 +627,7 @@ def test_cli_warns_when_counting_runs_out_of_room(tmp_path, rng):
     assert (tmp_path / "o" / "r-normalized.fastq.gz").exists() and (tmp_path / "o" / "r-summary.txt").exists()
     # with room, no warning
     result = run_cli(["bit", "normalize-reads", "-i", str(tmp_path / "r.fq"), "-o", str(tmp_path / "o2"),
-                      "-j", "1", "-d", "5", "-m", "0.01"])
+                      "-t", "1", "-d", "5", "-m", "0.01"])
     assert "--memory" not in result.stdout
 
 
@@ -932,7 +932,7 @@ def test_adapters_not_built_in_are_found_in_the_pairs(tmp_path, rng):
 def test_cli_force_replaces_only_its_own_outputs(tmp_path, rng):
     write_fastq(tmp_path / "r.fq", sample_reads(rand_seq(20000, rng), 30, "g", rng))
     out = tmp_path / "out"
-    base = ["bit", "normalize-reads", "-i", str(tmp_path / "r.fq"), "-o", str(out), "-j", "1"]
+    base = ["bit", "normalize-reads", "-i", str(tmp_path / "r.fq"), "-o", str(out), "-t", "1"]
 
     run_cli_here(base + ["--depth-table"])
     assert sorted(p.name for p in out.iterdir()) == ["r-command-execution-info.txt", "r-depths.tsv.gz",
@@ -969,7 +969,7 @@ def test_cli_force_keeps_inputs_in_the_output_dir(tmp_path, rng):
     write_fastq(out / "r.fq", sample_reads(rand_seq(20000, rng), 30, "g", rng))
     before = (out / "r.fq").read_text()
 
-    result = run_cli_here(["bit", "normalize-reads", "-i", str(out / "r.fq"), "-o", str(out), "-F", "-j", "1"],
+    result = run_cli_here(["bit", "normalize-reads", "-i", str(out / "r.fq"), "-o", str(out), "-F", "-t", "1"],
                           check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert (out / "r.fq").read_text() == before
@@ -982,7 +982,7 @@ def test_cli_refuses_to_force_overwrite_current_dir(tmp_path, rng):
     work.mkdir()
     (work / "keep.txt").write_text("x")
 
-    result = run_cli_here(["bit", "normalize-reads", "-i", str(tmp_path / "r.fq"), "-o", ".", "-F", "-j", "1"],
+    result = run_cli_here(["bit", "normalize-reads", "-i", str(tmp_path / "r.fq"), "-o", ".", "-F", "-t", "1"],
                           cwd=work, check=False)
     assert result.returncode != 0
     assert "Not overwriting" in result.stdout
@@ -1116,7 +1116,7 @@ def test_cli_reads_dir_normalizes_each_sample_under_its_own_name(tmp_path, rng):
         _write_fastq_gz(reads / f"{sample}_R2.fastq.gz", r2s)
     (reads / "notes.txt").write_text("not reads")
     out = tmp_path / "out"
-    result = run_cli_here(["bit", "normalize-reads", "-r", str(reads), "-o", str(out), "-j", "1", "-m", "0.01"])
+    result = run_cli_here(["bit", "normalize-reads", "-r", str(reads), "-o", str(out), "-t", "1", "-m", "0.01"])
     assert "2 samples found" in result.stdout
     assert sorted(p.name for p in out.iterdir()) == [
         "s1-command-execution-info.txt", "s1-normalized_R1.fastq.gz", "s1-normalized_R2.fastq.gz", "s1-summary.txt",
@@ -1125,7 +1125,7 @@ def test_cli_reads_dir_normalizes_each_sample_under_its_own_name(tmp_path, rng):
     assert all(n.startswith("s2") for n in read_names(out / "s2-normalized_R2.fastq.gz"))
     # any of the samples' outputs there already stops the run before any sample is done, without -F
     (out / "s1-normalized_R1.fastq.gz").unlink()
-    rerun = run_cli_here(["bit", "normalize-reads", "-r", str(reads), "-o", str(out), "-j", "1"], check=False)
+    rerun = run_cli_here(["bit", "normalize-reads", "-r", str(reads), "-o", str(out), "-t", "1"], check=False)
     assert rerun.returncode != 0 and not (out / "s1-normalized_R1.fastq.gz").exists()
     # other samples into the same directory, with no -O: nothing of theirs is there, so no -F is needed
     more = tmp_path / "more"
@@ -1133,7 +1133,7 @@ def test_cli_reads_dir_normalizes_each_sample_under_its_own_name(tmp_path, rng):
     r1s, r2s = sample_pairs(rand_seq(3000, rng), 30, "s3", rng)
     _write_fastq_gz(more / "s3_R1.fastq.gz", r1s)
     _write_fastq_gz(more / "s3_R2.fastq.gz", r2s)
-    run_cli_here(["bit", "normalize-reads", "-r", str(more), "-o", str(out), "-j", "1", "-m", "0.01"])
+    run_cli_here(["bit", "normalize-reads", "-r", str(more), "-o", str(out), "-t", "1", "-m", "0.01"])
     assert (out / "s3-summary.txt").exists() and (out / "s3-command-execution-info.txt").exists()
 
 
@@ -1142,7 +1142,7 @@ def test_cli_reads_dir_single_end(tmp_path, rng):
     reads.mkdir()
     _write_fastq_gz(reads / "a.fq.gz", sample_reads(rand_seq(3000, rng), 20, "a", rng))
     out = tmp_path / "out"
-    run_cli_here(["bit", "normalize-reads", "-r", str(reads), "--single-end", "-o", str(out), "-O", "x", "-j", "1",
+    run_cli_here(["bit", "normalize-reads", "-r", str(reads), "--single-end", "-o", str(out), "-O", "x", "-t", "1",
                   "-m", "0.01"])
     assert sorted(p.name for p in out.iterdir()) == ["x-a-command-execution-info.txt", "x-a-normalized.fastq.gz",
                                                      "x-a-summary.txt"]
