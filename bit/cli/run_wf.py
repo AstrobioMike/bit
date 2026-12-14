@@ -182,7 +182,7 @@ def add_output_dir_argument(target, name):
         "-o",
         "--output-dir",
         metavar="<DIR>",
-        help=f"Directory for the outputs, also where the workflow is run (default: '{name}-outputs/')",
+        help=f"Directory for the outputs (default: '{name}-outputs/')",
         type=Path,
         default=Path(f"{name}-outputs"),
     )

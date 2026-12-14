@@ -54,8 +54,8 @@ def build_parser(parent_subparsers=None, show_fine=False):
 
         OUTPUTS: normalized_{R1,R2}.fastq.gz (or just normalized.fastq.gz, if single-end); a summary.txt; if --depth-table
         is provided, you also get a depths.tsv.gz which lists each kept read's typical k-mer depth in the whole input; if
-        --detailed-summary-table is provided, a detailed-summary.tsv of the run's measures. With -r, each sample's outputs start with its sample ID
-        (e.g., sample-1-summary.txt).
+        --detailed-summary-table is provided, a detailed-summary.tsv of the run's measures. Each output's name starts with the sample ID (the part
+        of the input file names before R1/R2, e.g., sample-1-summary.txt), or with -O if given.
         """
 
     description = detailed_desc if show_fine else desc
@@ -122,8 +122,8 @@ def build_parser(parent_subparsers=None, show_fine=False):
         "-o",
         "--output-dir",
         metavar="<DIR>",
-        default="normalize-reads",
-        help='Directory for output files (default: "normalize-reads")',
+        default="normalized-reads",
+        help='Directory for output files (default: "normalized-reads")',
     )
 
     general.add_argument(
@@ -131,7 +131,9 @@ def build_parser(parent_subparsers=None, show_fine=False):
         "--output-prefix",
         metavar="<STR>",
         default="",
-        help=("Name to prepend to output files (default: '')"),
+        help=("Name to prepend to output files (default: the input's sample ID, e.g., 'sample-1' from "
+              "sample-1_R1.fastq.gz; with -r, each sample's outputs always start with its own sample ID," \
+              "and this is added in front of it if set)"),
     )
 
     general.add_argument(
@@ -308,11 +310,14 @@ def main():
 
     set_threads(args.jobs)
     if not args.reads_dir:
+        from bit.modules.normalize_reads import sample_id_of
         inputs = [args.input_reads] + ([args.input_reads_2] if args.input_reads_2 else [])
         check_read_files(args.input_reads, args.input_reads_2)
-        setup_output_dir(args.output_dir, args.output_prefix, args.force_overwrite,
+        # without -O, the outputs are named starting with the input's sample ID
+        prefix = args.output_prefix or sample_id_of(args.input_reads, args.input_reads_2)
+        setup_output_dir(args.output_dir, prefix, args.force_overwrite,
                          reconstruct_invocation(parser, args), inputs)
-        _normalize_one(args, args.input_reads, args.input_reads_2, args.output_prefix)
+        _normalize_one(args, args.input_reads, args.input_reads_2, prefix)
         return
 
     # a directory of samples: each normalized in turn, its outputs named "<prefix><sample ID>-..."
@@ -320,7 +325,7 @@ def main():
     prefixes = {sample: full_prefix(args.output_prefix) + sample for sample in samples}
     for sample, (read_1, read_2) in samples.items():
         check_read_files(read_1, read_2)
-    setup_output_dir_for_samples(args.output_dir, args.output_prefix, list(prefixes.values()), args.force_overwrite,
+    setup_output_dir_for_samples(args.output_dir, list(prefixes.values()), args.force_overwrite,
                                  reconstruct_invocation(parser, args),
                                  [p for pair in samples.values() for p in pair if p])
     print(f"\n    {len(samples)} sample{'s' if len(samples) != 1 else ''} found in '{args.reads_dir}': "

@@ -164,17 +164,40 @@ def samples_in_dir(reads_dir, single_end=False):
     return samples
 
 
-def setup_output_dir_for_samples(output_dir, output_prefix, sample_prefixes, force_overwrite, full_cmd_executed, inputs=()):
+READ_EXTENSIONS = (".fastq.gz", ".fq.gz", ".fasta.gz", ".fa.gz", ".fna.gz", ".fas.gz",
+                   ".fastq", ".fq", ".fasta", ".fa", ".fna", ".fas")
+
+
+def sample_id_of(read_1, read_2=None):
+    """ the sample ID an input's outputs are named by when no prefix is given: what comes before the R1 designation
+    (as with a reads directory, see bit.modules.input_parsing), or, without one, the part both mates' names share (a
+    trailing '-', '_' or '.' dropped), or the file name without its extension """
+    from bit.modules.input_parsing import parse_read_filename
+    name = os.path.basename(read_1)
+    stem = next((name[:-len(e)] for e in READ_EXTENSIONS if name.lower().endswith(e)), name)
+    if read_2 is not None:
+        sample, which = parse_read_filename(name)
+        if sample and which == "R1":
+            return sample
+        shared = os.path.commonprefix([stem, os.path.basename(read_2)]).rstrip("-_.")
+        if shared:
+            return shared
+    return stem
+
+
+def setup_output_dir_for_samples(output_dir, sample_prefixes, force_overwrite, full_cmd_executed, inputs=()):
     """
     setup_output_dir for a directory of samples: checked once for every sample's outputs (so a run doesn't stop part of
-    the way through, or, with -F, leave an earlier run's outputs of one of them), and the command logged once, under
-    `output_prefix`.
+    the way through, or, with -F, leave an earlier run's outputs of one of them), and the command logged for each
+    sample under its own name, so every output name holds its sample ID: a run of other samples into the same
+    directory then needs no -F.
     """
-    log = output_paths(output_dir, output_prefix)["log"]
-    names = [os.path.basename(log)] + [n for p in sample_prefixes for n in all_output_names(p)]
-    check_if_output_dir_exists(output_dir, force_overwrite, names, os.path.basename(log), inputs)
+    logs = [output_paths(output_dir, p)["log"] for p in sample_prefixes]
+    names = [n for p in sample_prefixes for n in all_output_names(p)]
+    check_if_output_dir_exists(output_dir, force_overwrite, names, os.path.basename(logs[0]), inputs)
     os.makedirs(output_dir, exist_ok=True)
-    log_command_run(full_cmd_executed, output_dir, log)
+    for log in logs:
+        log_command_run(full_cmd_executed, output_dir, log)
 
 
 # what the compiled core says about an input file it can't read as given; reported without a traceback

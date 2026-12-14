@@ -36,11 +36,6 @@
   - the final assembly is now named `<sample>.fasta` (instead of `<sample>-assembly.fasta`)
 
 
-### Removed
-- `bit run-wf magrec` and `bit run-wf metagenomics`
-  - `--MAG-min-read-pid` (the MAG-by-sample coverage table's read-identity cutoff now uses whatever `--derep-ani` is set to)
-
-
 ---
 
 ## v2.15.2 (10-Dec-2026)
