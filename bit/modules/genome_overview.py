@@ -125,3 +125,23 @@ def write_overview(stats_path, out_path, checkm2_path=None, eukcc_path=None, gtd
         out.write("\t".join(header) + "\n")
         for row in rows:
             out.write("\t".join(str(cell) for cell in row) + "\n")
+
+
+def write_MAG_taxonomy_from_bins(bins_taxonomy_path, MAGs_checkm2_path, out_path):
+    """
+    The MAGs' taxonomy table from their bins' (GTDB-Tk's two columns, or bit-tax-db's rank table: the genome ID first):
+    a MAG is a bin that passed the quality cutoffs, renamed from "<assembly>-bin.<N>" to "<assembly>-MAG-<N>", and
+    the MAGs are those in the checkm2 table of the MAGs (or none, when it's the note that none were recovered).
+    """
+    with open(MAGs_checkm2_path) as f:
+        lines = f.read().splitlines()
+    MAGs = {line.split("\t")[0] for line in lines[1:]} if lines and lines[0].startswith("Name\t") else set()
+    with open(bins_taxonomy_path) as f, open(out_path, "w") as out:
+        for i, line in enumerate(f):
+            if i == 0:
+                out.write(line)
+                continue
+            bin_ID, rest = line.split("\t", 1) if "\t" in line else (line.rstrip("\n"), "\n")
+            MAG_ID = bin_ID.replace("-bin.", "-MAG-")
+            if MAG_ID in MAGs:
+                out.write(MAG_ID + "\t" + rest)

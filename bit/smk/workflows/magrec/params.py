@@ -70,6 +70,10 @@ def binning_params(group, run_group, tax_group):
         Param("binning_min_read_pid", None, type=float, group=group, metavar="<NUM>",
               help="Minimum percent identity of a mapped read for it to count in the coverages that binning uses "
                    "(default: 97, or 90 with --long-reads ont)"),
+        Param("taxonomy_on_MAGs_only", False, kind="flag", group=group,
+              help="Assign taxonomy (GTDB-Tk, or bit-tax-db on macOS) to the MAGs only, rather than to every bin (each bin's is listed next to its "
+                   "quality estimates in the bins overview, so a bin that isn't a MAG can still be seen to come through as "
+                   "something); GTDB-Tk takes longest on the low-quality bins"),
         Param("derep_ani", 95, type=float, group=group, metavar="<NUM>",
               help="Percent average nucleotide identity at which the MAGs of all samples are dereplicated at (dRep)"),
         Param("gtdbtk_cpus", 8, type=int, group=run_group, metavar="<INT>",

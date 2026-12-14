@@ -553,9 +553,20 @@ def test_magrec_bins_each_samples_assembly_with_its_own_reads(tmp_path, reads_di
     assert isinstance(jobs, dict), jobs.stdout + jobs.stderr
     assert {rule: jobs[rule] for rule in ("copy_assembly", "index_assembly", "mapping", "metabat_binning")} == \
            {"copy_assembly": 2, "index_assembly": 2, "mapping": 2, "metabat_binning": 2}
-    assert jobs["gtdbtk_on_MAGs"] == 1 and "assemble" not in jobs and "bbduk" not in jobs
+    # taxonomy for every bin, which the MAGs take theirs from
+    assert jobs["gtdbtk_on_bins"] == 1 and jobs["MAGs_taxonomy_from_their_bins"] == 1 and "gtdbtk_on_MAGs" not in jobs
+    assert "assemble" not in jobs and "bbduk" not in jobs
     # binning and characterizing only, unless --derep-and-map-too
     assert not {"dereplicate_MAGs", "map_to_dereplicated_MAGs", "index_dereplicated_MAGs", "make_MAG_by_sample_tables"} & set(jobs)
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+def test_magrec_taxonomy_on_MAGs_only(tmp_path, reads_dir, assemblies_dir, ref_dbs, on_linux):
+    jobs = planned("magrec", {"reads_dir": str(reads_dir), "assemblies": str(assemblies_dir), "ref_dbs_dir": str(ref_dbs),
+                              "taxonomy_on_MAGs_only": True}, tmp_path, env=on_linux)
+    assert isinstance(jobs, dict), jobs.stdout + jobs.stderr
+    assert jobs["gtdbtk_on_MAGs"] == 1 and not {"gtdbtk_on_bins", "MAGs_taxonomy_from_their_bins"} & set(jobs)
 
 
 @pytest.mark.full
@@ -665,7 +676,7 @@ def test_metagenomics_binning_only_skips_annotation_and_taxonomy(tmp_path, reads
     skipped = {"call_genes", "KO_annotation", "tax_search_proteins", "tax_label_seqs", "make_combined_gene_level_tables",
                "summarize_MAG_KO_annots_with_KEGG_Decoder"}
     assert skipped <= set(full) and not skipped & set(binning)
-    assert {"assemble", "bbduk", "mapping", "metabat_binning", "gtdbtk_on_MAGs", "dereplicate_MAGs"} <= set(binning)
+    assert {"assemble", "bbduk", "mapping", "metabat_binning", "gtdbtk_on_bins", "dereplicate_MAGs"} <= set(binning)
 
     assert not isinstance(both, dict) and "can't both be given" in both.stdout + both.stderr
 
@@ -678,7 +689,7 @@ def test_on_macos_genome_taxonomy_comes_from_the_tax_db(tmp_path, reads_dir, gen
          ("characterize-genomes", {"genomes_dir": str(genomes_dir), "ref_dbs_dir": str(ref_dbs)}, "characterize")],
         tmp_path, env=on_macos)
     assert isinstance(mg, dict), mg.stdout + mg.stderr
-    assert {"tax_db_on_MAGs_search", "tax_db_on_MAGs_label"} <= set(mg) and "gtdbtk_on_MAGs" not in mg
+    assert {"tax_db_on_bins_search", "tax_db_on_bins_label"} <= set(mg) and not {"gtdbtk_on_bins", "gtdbtk_on_MAGs"} & set(mg)
 
     assert isinstance(genomes, dict), genomes.stdout + genomes.stderr
     assert {"tax_db_on_genomes_search", "tax_db_on_genomes_label", "run_checkm2"} <= set(genomes)

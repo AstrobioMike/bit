@@ -87,3 +87,23 @@ def test_missing_stats_column_is_an_error(tmp_path):
     bad = write_tsv(tmp_path / "stats.tsv", [["Assembly", "Total contigs"], ["g1", 1]])
     with pytest.raises(ValueError):
         m.write_overview(bad, tmp_path / "out.tsv")
+
+
+def test_MAG_taxonomy_from_their_bins(tmp_path):
+    from bit.modules.genome_overview import write_MAG_taxonomy_from_bins
+    bins = tmp_path / "bins-gtdb-taxonomy.tsv"
+    bins.write_text("user_genome\tclassification\n"
+                    "s1-bin.1\td__Bacteria;p__Bacillota\n"
+                    "s1-bin.2\td__Bacteria;p__Pseudomonadota\n"
+                    "s2-bin.10\tUnclassified Bacteria\n")
+    checkm = tmp_path / "MAGs-checkm-out.tsv"
+    checkm.write_text("Name\tCompleteness\tContamination\ns1-MAG-2\t95\t1\ns2-MAG-10\t92\t3\n")
+    out = tmp_path / "MAGs-gtdb-taxonomy.tsv"
+    write_MAG_taxonomy_from_bins(bins, checkm, out)
+    assert out.read_text() == ("user_genome\tclassification\n"
+                               "s1-MAG-2\td__Bacteria;p__Pseudomonadota\n"
+                               "s2-MAG-10\tUnclassified Bacteria\n")
+    # no MAGs: just the header
+    checkm.write_text("There were no MAGs recovered.\n")
+    write_MAG_taxonomy_from_bins(bins, checkm, out)
+    assert out.read_text() == "user_genome\tclassification\n"

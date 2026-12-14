@@ -23,6 +23,10 @@ MAG_min_read_pid = config["derep_ani"] - (ONT_ALLOWANCE if long_reads == "ont" e
 
 binning_done = expand(mapping_dir + "{asm}-metabat-assembly-depth.tsv", asm = asm_names)
 MAGs_taxonomy_tab = MAGs_dir + prefix + ("MAGs-gtdb-taxonomy.tsv" if GTDBTK_RUNS_HERE else "MAGs-taxonomy.tsv")
+# taxonomy is assigned to every bin (so a bin that isn't a MAG can still be seen to come through as something, next to
+# its quality estimates in the bins overview), and the MAGs take theirs from their bins; or to the MAGs only
+taxonomy_on_MAGs_only = config.get("taxonomy_on_MAGs_only", False)
+bins_taxonomy_tab = bins_dir + prefix + ("bins-gtdb-taxonomy.tsv" if GTDBTK_RUNS_HERE else "bins-taxonomy.tsv")
 
 # the dereplicated MAGs' detection, percent of reads recruited, and mean coverage in each sample
 MAG_by_sample_tables = [MAGs_dir + prefix + f"MAG-{what}-by-sample.tsv" for what in ("detection", "percent-of-reads", "coverage")]
@@ -287,9 +291,10 @@ rule summarize_MAG_assemblies:
         """
 
 
-# checkm2 on the bins, and GTDB-Tk on the MAGs only (the bins that pass the quality cutoffs): low-quality bins
-# take GTDB-Tk the longest and what they are assigned is the least reliable (rules shared with `bit characterize-genomes`);
-# where GTDB-Tk doesn't run (macOS), the MAGs' taxonomy comes from bit-tax-db (rules/genome-tax.smk)
+# checkm2 on the bins, and GTDB-Tk on all the bins too (or, with taxonomy_on_MAGs_only, the MAGs only: the bins that
+# pass the quality cutoffs; low-quality bins take GTDB-Tk the longest, and what they are assigned is the least
+# reliable) (rules shared with `bit characterize-genomes`); where GTDB-Tk doesn't run (macOS), the taxonomy comes from
+# bit-tax-db (rules/genome-tax.smk)
 checkm2_runs = [dict(
     name = "run_checkm2_on_bins", genomes_dir = bins_dir, extension = ".fasta", what = "bins",
     needs = binning_done,
@@ -304,7 +309,15 @@ gtdbtk_runs = [dict(
     empty_note = MAGs_dir + "No-MAGs-recovered.txt", temp_outputs = True,
     threads = config["gtdbtk_cpus"], scratch_dir = config["gtdbtk_scratch_dir"],
     mem_mb = config["gtdbtk_mem"],
-    log = logs_dir + "gtdbtk-run.log", benchmark = benchmarks_dir + "run_gtdbtk_on_MAGs-benchmarks.tsv")]
+    log = logs_dir + "gtdbtk-run.log", benchmark = benchmarks_dir + "run_gtdbtk_on_MAGs-benchmarks.tsv")
+    ] if taxonomy_on_MAGs_only else [dict(
+    name = "gtdbtk_on_bins", genomes_dir = bins_dir, extension = ".fasta", what = "bins",
+    needs = binning_done,
+    out_dir = bins_dir + "gtdbtk-out", taxonomy_tab = bins_taxonomy_tab,
+    empty_note = None, temp_outputs = True,
+    threads = config["gtdbtk_cpus"], scratch_dir = config["gtdbtk_scratch_dir"],
+    mem_mb = config["gtdbtk_mem"],
+    log = logs_dir + "gtdbtk-run.log", benchmark = benchmarks_dir + "run_gtdbtk_on_bins-benchmarks.tsv")]
 
 include: os.path.join(SMK, "rules", "genome-quality.smk")
 
@@ -312,7 +325,12 @@ tax_db_genome_runs = [] if GTDBTK_RUNS_HERE else [dict(
     name = "tax_db_on_MAGs", genomes_dir = MAGs_dir, extension = ".fasta", needs = [MAGs_dir + prefix + "MAGs-checkm-out.tsv"],
     taxonomy_tab = MAGs_taxonomy_tab, work_dir = MAGs_dir + "tax-db-working-files/",
     threads = config["threads"], search_mem = config["search_mem"], classify_seqs_mem = config["classify_seqs_mem"],
-    log = logs_dir + "MAGs-tax-db.log", benchmark = benchmarks_dir + "tax_db_on_MAGs-benchmarks")]
+    log = logs_dir + "MAGs-tax-db.log", benchmark = benchmarks_dir + "tax_db_on_MAGs-benchmarks")
+    ] if taxonomy_on_MAGs_only else [dict(
+    name = "tax_db_on_bins", genomes_dir = bins_dir, extension = ".fasta", needs = binning_done,
+    taxonomy_tab = bins_taxonomy_tab, work_dir = bins_dir + "tax-db-working-files/",
+    threads = config["threads"], search_mem = config["search_mem"], classify_seqs_mem = config["classify_seqs_mem"],
+    log = logs_dir + "bins-tax-db.log", benchmark = benchmarks_dir + "tax_db_on_bins-benchmarks")]
 
 include: os.path.join(SMK, "rules", "genome-tax.smk")
 
@@ -362,15 +380,38 @@ rule filter_checkm_results_and_copy_MAGs:
 rule generate_bins_overview_table:
     input:
         assembly_summaries = bins_dir + prefix + "bin-assembly-summaries.tsv",
-        checkm_results = bins_dir + prefix + "bins-checkm-out.tsv"
+        checkm_results = bins_dir + prefix + "bins-checkm-out.tsv",
+        taxonomy = [] if taxonomy_on_MAGs_only else [bins_taxonomy_tab]
     output:
         bins_dir + prefix + "bins-overview.tsv"
     benchmark:
         benchmarks_dir + "generate_bins_overview_table-benchmarks.tsv"
     run:
-        # assembly stats and checkm2 estimates in one table (or the note that no bins were recovered)
+        # assembly stats, checkm2 estimates and (unless only the MAGs get it) taxonomy in one table (or the note that no
+        # bins were recovered)
         from bit.modules.genome_overview import write_overview
-        write_overview(input.assembly_summaries, output[0], checkm2_path = input.checkm_results)
+        if taxonomy_on_MAGs_only:
+            write_overview(input.assembly_summaries, output[0], checkm2_path = input.checkm_results)
+        elif GTDBTK_RUNS_HERE:
+            write_overview(input.assembly_summaries, output[0], checkm2_path = input.checkm_results, gtdbtk_paths = input.taxonomy)
+        else:
+            write_overview(input.assembly_summaries, output[0], checkm2_path = input.checkm_results, rank_table_path = input.taxonomy[0])
+
+
+if not taxonomy_on_MAGs_only:
+
+    rule MAGs_taxonomy_from_their_bins:
+        # each MAG's taxonomy is its bin's (a MAG is a bin that passed the quality cutoffs, renamed "-bin." to "-MAG-")
+        input:
+            bins_taxonomy = bins_taxonomy_tab,
+            MAGs_checkm = MAGs_dir + prefix + "MAGs-checkm-out.tsv"
+        output:
+            temp(MAGs_taxonomy_tab)
+        benchmark:
+            benchmarks_dir + "MAGs_taxonomy_from_their_bins-benchmarks.tsv"
+        run:
+            from bit.modules.genome_overview import write_MAG_taxonomy_from_bins
+            write_MAG_taxonomy_from_bins(input.bins_taxonomy, input.MAGs_checkm, output[0])
 
 
 rule summarize_bin_assemblies:

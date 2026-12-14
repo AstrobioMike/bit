@@ -60,7 +60,7 @@ To submit jobs to a scheduler such as slurm, install snakemake's [executor plugi
 ### Memory
 On one machine, jobs are only started while the memory they need (the settings under "Memory" in the `-H` menu) fits in the machine's memory together, so steps that need a lot, such as GTDB-Tk, wait for room rather than all starting at once. `--memory <GB>` sets the amount you want to be the max instead of the machine's actual max. If a step of the run needs more than that total, the run stops before anything starts and says which step. (Through a cluster executor or profile, none of this applies: each job's memory setting is its request to the scheduler.)
 
-GTDB-Tk (used in the metagenomics and magrec workflows, and in `bit characterize-genomes`) can need over 150 GB of memory and only runs on Linux (due to a pplacer dependency). On a Mac, the MAGs and genomes get their taxonomy from `bit classify-seqs` instead, so the tax db is set up there in place of GTDB-Tk's reference. `bit classify-seqs` can also do eukaryotes (which generally in only at play when running `bit characterize-genomes`), but otherwise GTDB-Tk is much better for bacteria and archaea and is always used when possible.
+GTDB-Tk (used in the metagenomics and magrec workflows, and in `bit characterize-genomes`) can need over 150 GB of memory and only runs on Linux (due to a pplacer dependency). On a Mac, the bins, MAGs and genomes get their taxonomy from `bit classify-seqs` instead, so the tax db is set up there in place of GTDB-Tk's reference. `bit classify-seqs` can also do eukaryotes (which generally in only at play when running `bit characterize-genomes`), but otherwise GTDB-Tk is much better for bacteria and archaea and is always used when possible.
 
 ### Saving a copy of a workflow to modify
 `--get-workflow <DIR>` writes a complete, standalone copy of a workflow (its Snakefile, rule files, conda environment files, scripts, and a `config.yaml` holding the settings given) and stops there. The directory has to be new or empty. The copy can be edited freely, and run either way:
@@ -119,7 +119,7 @@ An assembly-based workflow for short-read metagenomes, through to combined taxon
   - taxonomic classification of genes and contigs
   - [metabat2](https://bitbucket.org/berkeleylab/metabat/src) for binning of contigs
   - [checkm2](https://github.com/chklovski/CheckM2#checkm2) for estimating quality of bacterial/archaeal bins
-  - [GTDB-tk](https://github.com/Ecogenomics/GTDBTk#gtdb-tk) for assigning taxonomy of bacterial/archaeal MAGs
+  - [GTDB-tk](https://github.com/Ecogenomics/GTDBTk#gtdb-tk) for assigning taxonomy of the bacterial/archaeal bins, and so the MAGs (`--taxonomy-on-MAGs-only` runs it on the MAGs only)
   - [dRep](https://github.com/MrOlm/drep) for dereplicating the MAGs of all samples, to which every sample's reads are then mapped (bowtie2, `bit cov-stats`) for MAG-by-sample tables
   - [KEGG-decoder](https://github.com/bjtully/BioData/tree/master/KEGGDecoder) for functionally summarizing recovered MAGs
 
@@ -144,7 +144,7 @@ The read files are found in the reads directory the same way `bit assemble` find
   - contig-level coverages and taxonomy files, and gene-level coverages, KO annotations, and taxonomy files
 - **`bins/`**
   - bins recovered in fasta format
-  - an overview summary table ("bins-overview.tsv"), including summary metrics and checkm2 quality estimates
+  - an overview summary table ("bins-overview.tsv"), including summary metrics, checkm2 quality estimates, and GTDB-assigned taxonomy (so a bin that isn't a MAG can still be seen to come through as something; not with `--taxonomy-on-MAGs-only`)
 - **`MAGs/`**
   - bins that pass the quality thresholds (by default >= 90% estimated completion and <= 10% estimated redundancy; see `--min-completion` and `--max-redundancy`) in fasta format
   - an overview summary table ("MAGs-overview.tsv"), including GTDB-assigned taxonomy
@@ -172,7 +172,7 @@ MAG recovery from reads and already-generated assemblies.
   - [minimap2](https://github.com/lh3/minimap2) for mapping long reads
   - [metabat2](https://bitbucket.org/berkeleylab/metabat/src) for binning
   - [checkm2](https://github.com/chklovski/CheckM2#checkm2) for estimating quality of the bins
-  - [GTDB-tk](https://github.com/Ecogenomics/GTDBTk#gtdb-tk) for assigning taxonomy of the MAGs (bit-tax-db on a Mac)
+  - [GTDB-tk](https://github.com/Ecogenomics/GTDBTk#gtdb-tk) for assigning taxonomy of the bins, and so the MAGs (bit-tax-db on a Mac; `--taxonomy-on-MAGs-only` for the MAGs only)
   - [dRep](https://github.com/MrOlm/drep) for dereplicating the MAGs of all assemblies, to which every sample's reads are then mapped for the MAG-by-sample tables (only with `--derep-and-map-too`)
 
 By default the run ends at the bins and MAGs, with their quality estimates and taxonomy. `--derep-and-map-too` also dereplicates the MAGs of all assemblies and maps each sample's reads to them for the MAG-by-sample tables (as the metagenomics workflow always does).
