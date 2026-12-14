@@ -14,20 +14,31 @@
 
 -->
 
-## v2.16.0 (NOT YET RELEASED)
+## v2.16.0 (14-Dec-2026)
 
 ### Added
 - `bit normalize-reads`
-  - normalizes read depth (single-end or paired) primarily based on the 25th percentile of sampled k-mers with efforts to keep rare members and minority variants while still purging error reads from high depth members (basically designed to match bbnorm (one of my favorites) at its best in its default mode and its best with mindepth=1 for sensitivity all in one mode; while running 6-10X faster). See the detailed help menu for more info 
+  - normalizes read depth (single-end or paired) primarily based on the 25th percentile of sampled k-mers within a read with efforts to keep rare members and minority variants while still purging error reads from high depth members (basically designed to match bbnorm (one of my favorites) at its best in its default mode and its best with mindepth=1 for sensitivity all in one mode; while running 6-10X faster). See the detailed help menu for more info 
 
 - `bit assemble`
   - `--normalize` normalizes reads with `bit normalize-reads` before assembly
 
 
+- `bit run-wf magrec`
+  - `-b` / `--bams-dir` takes BAM files of each sample's reads mapped to its assembly in place of mapping them in the workflow
+  - `--long-reads {hifi,ont}` maps long reads with minimap2 (`map-hifi` or `map-ont`) in place of bowtie2
+  - `--derep-and-map-too` dereplicates the MAGs and maps each sample's reads to them for the MAG-by-sample tables; with no reads given (e.g., if providing bams only), this will only derep the MAGs
+
+
 ### Changed
 - `bit assemble`
   - `--run-bbnorm` is removed, `--normalize` takes its place
-  - the final assembly is now named `<sample>.fasta` (was `<sample>-assembly.fasta`)
+  - the final assembly is now named `<sample>.fasta` (instead of `<sample>-assembly.fasta`)
+
+
+### Removed
+- `bit run-wf magrec` and `bit run-wf metagenomics`
+  - `--MAG-min-read-pid` (the MAG-by-sample coverage table's read-identity cutoff now uses whatever `--derep-ani` is set to)
 
 
 ---

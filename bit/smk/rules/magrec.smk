@@ -1,16 +1,25 @@
 # Binning and MAG recovery, shared by the metagenomics workflow and magrec: each assembly is binned (metabat2) with the
 # coverage of the samples mapped to it, the bins are estimated for quality (checkm2), those passing the cutoffs become
 # MAGs, which get taxonomy (GTDB-Tk; bit-tax-db where it doesn't run), and the MAGs of all assemblies are dereplicated
-# (dRep) with each sample's reads mapped to the dereplicated set for the MAG-by-sample tables.
+# (dRep) with each sample's reads mapped to the dereplicated set for the MAG-by-sample tables (when derep_and_map is set;
+# the mapping and tables also need reads: magrec can run from BAM files alone).
 #
 # Pulled in with `include:` after rules/ref-dbs.smk and rules/mapping.smk (whose asm_of, asm_path, asm_names and reads_of
 # it uses), and after these are defined: sample_ID_list, paired_end, prefix, mapping_dir, bins_dir, MAGs_dir, logs_dir,
-# benchmarks_dir; and config holding: threads, min_completion, max_redundancy, derep_ani, MAG_min_read_pid,
+# benchmarks_dir, have_reads, long_reads, derep_and_map; and config holding: threads, min_completion, max_redundancy, derep_ani,
+# binning_min_read_pid (unset for its default: lower for --long-reads ont),
 # mapping_mem, checkm2_mem, gtdbtk_cpus, gtdbtk_scratch_dir, gtdbtk_mem, and (for bit-tax-db)
 # identity_cutoffs, genome_min_containment, search_mem, classify_seqs_mem.
 # Defines magrec_outputs (the tables the workflow should ask for), and binning_done.
 
 shared_scripts_dir = os.path.join(SMK, "scripts")
+
+# the read-identity cutoffs: for binning, the one given, or 97 (90 for Nanopore reads, which are less accurate); for the
+# MAG-by-sample tables, the dereplication ANI (each representative stands for the MAGs within that ANI of it, so their
+# reads differ from it by up to that much), 5 lower for Nanopore reads
+ONT_BINNING_MIN_READ_PID, ONT_ALLOWANCE = 90, 5
+binning_min_read_pid = config.get("binning_min_read_pid") or (ONT_BINNING_MIN_READ_PID if long_reads == "ont" else 97)
+MAG_min_read_pid = config["derep_ani"] - (ONT_ALLOWANCE if long_reads == "ont" else 0)
 
 binning_done = expand(mapping_dir + "{asm}-metabat-assembly-depth.tsv", asm = asm_names)
 MAGs_taxonomy_tab = MAGs_dir + prefix + ("MAGs-gtdb-taxonomy.tsv" if GTDBTK_RUNS_HERE else "MAGs-taxonomy.tsv")
@@ -21,8 +30,8 @@ MAG_by_sample_tables = [MAGs_dir + prefix + f"MAG-{what}-by-sample.tsv" for what
 magrec_outputs = [
     MAGs_dir + prefix + "MAGs-overview.tsv",
     bins_dir + prefix + "bins-overview.tsv",
-    MAGs_dir + prefix + "dereplicated-MAGs.tsv",
-    *MAG_by_sample_tables
+    *([MAGs_dir + prefix + "dereplicated-MAGs.tsv"] if derep_and_map else []),
+    *(MAG_by_sample_tables if derep_and_map and have_reads else [])
 ]
 
 for dir in (bins_dir, MAGs_dir):
@@ -113,65 +122,106 @@ rule dereplicate_MAGs:
         """
 
 
-rule index_dereplicated_MAGs:
-    conda:
-        env("mapping.yaml")
-    input:
-        mapping_dir + "dereplicated-MAGs.fasta"
-    params:
-        index = mapping_dir + "dereplicated-MAGs-index/index"
-    output:
-        temp(directory(mapping_dir + "dereplicated-MAGs-index"))
-    threads:
-        config["threads"]
-    resources:
-        cpus = config["threads"],
-        mem_mb = config["mapping_mem"]
-    log:
-        logs_dir + "index-dereplicated-MAGs.log"
-    benchmark:
-        benchmarks_dir + "index_dereplicated_MAGs-benchmarks.tsv"
-    shell:
-        r"""
-        mkdir -p {output}
-        if [ -s {input} ]; then
-            bowtie2-build --threads {threads} {input} {params.index} > {log} 2>&1
-        else
-            printf "There were no MAGs recovered, so there was nothing to index.\n" > {log}
-        fi
-        """
+if long_reads:
+
+    rule map_to_dereplicated_MAGs:
+        # long reads, with minimap2 (no index step needed); the summary is written in bowtie2's form
+        conda:
+            env("mapping.yaml")
+        input:
+            fasta = mapping_dir + "dereplicated-MAGs.fasta",
+            reads = lambda wildcards: reads_of(wildcards.ID)
+        params:
+            preset = MINIMAP2_PRESET[long_reads] if long_reads else "",
+            all_bam = mapping_dir + "{ID}-to-dereplicated-MAGs-all.tmp.bam"
+        output:
+            bam = temp(mapping_dir + "{ID}-to-dereplicated-MAGs.bam"),
+            mapping_info = temp(mapping_dir + "{ID}-to-dereplicated-MAGs-mapping-info.txt")
+        threads:
+            config["threads"]
+        resources:
+            cpus = config["threads"],
+            mem_mb = config["mapping_mem"]
+        log:
+            logs_dir + "{ID}-mapping-to-dereplicated-MAGs.log"
+        benchmark:
+            benchmarks_dir + "map_to_dereplicated_MAGs-{ID}-benchmarks.tsv"
+        shell:
+            r"""
+            if [ -s {input.fasta} ]; then
+                minimap2 -ax {params.preset} --secondary=no -t {threads} {input.fasta} {input.reads} 2> {log} | samtools sort -@ {threads} -o {params.all_bam} - 2>> {log}
+                total=$(samtools view -c -F 0x900 {params.all_bam})
+                mapped=$(samtools view -c -F 0x904 {params.all_bam})
+                awk -v n="${{total}}" -v m="${{mapped}}" ' BEGIN {{ printf "%d reads; of these:\n%.2f%% overall alignment rate\n", n, (n ? 100 * m / n : 0) }} ' > {output.mapping_info}
+                samtools view -b -F 4 -o {output.bam} {params.all_bam} 2>> {log}
+                rm -f {params.all_bam}
+            else
+                touch {output.bam} {output.mapping_info}
+                printf "Mapping not performed because there were no MAGs recovered.\n" > {log}
+            fi
+            """
+
+else:
+
+    rule index_dereplicated_MAGs:
+        conda:
+            env("mapping.yaml")
+        input:
+            mapping_dir + "dereplicated-MAGs.fasta"
+        params:
+            index = mapping_dir + "dereplicated-MAGs-index/index"
+        output:
+            temp(directory(mapping_dir + "dereplicated-MAGs-index"))
+        threads:
+            config["threads"]
+        resources:
+            cpus = config["threads"],
+            mem_mb = config["mapping_mem"]
+        log:
+            logs_dir + "index-dereplicated-MAGs.log"
+        benchmark:
+            benchmarks_dir + "index_dereplicated_MAGs-benchmarks.tsv"
+        shell:
+            r"""
+            mkdir -p {output}
+            if [ -s {input} ]; then
+                bowtie2-build --threads {threads} {input} {params.index} > {log} 2>&1
+            else
+                printf "There were no MAGs recovered, so there was nothing to index.\n" > {log}
+            fi
+            """
 
 
-rule map_to_dereplicated_MAGs:
-    conda:
-        env("mapping.yaml")
-    input:
-        index = mapping_dir + "dereplicated-MAGs-index",
-        reads = lambda wildcards: reads_of(wildcards.ID)
-    params:
-        index = mapping_dir + "dereplicated-MAGs-index/index",
-        reads_args = lambda wildcards, input: "-1 " + input.reads[0] + " -2 " + input.reads[1] if paired_end else "-U " + input.reads[0]
-    output:
-        bam = temp(mapping_dir + "{ID}-to-dereplicated-MAGs.bam"),
-        mapping_info = temp(mapping_dir + "{ID}-to-dereplicated-MAGs-mapping-info.txt")
-    threads:
-        config["threads"]
-    resources:
-        cpus = config["threads"],
-        mem_mb = config["mapping_mem"]
-    log:
-        logs_dir + "{ID}-mapping-to-dereplicated-MAGs.log"
-    benchmark:
-        benchmarks_dir + "map_to_dereplicated_MAGs-{ID}-benchmarks.tsv"
-    shell:
-        r"""
-        if [ -n "$(ls {input.index})" ]; then
-            bowtie2 --mm -q --threads {threads} -x {params.index} {params.reads_args} --no-unal 2> {output.mapping_info} | samtools sort -@ {threads} -o {output.bam} - 2> {log}
-        else
-            touch {output.bam} {output.mapping_info}
-            printf "Mapping not performed because there were no MAGs recovered.\n" > {log}
-        fi
-        """
+    rule map_to_dereplicated_MAGs:
+        conda:
+            env("mapping.yaml")
+        input:
+            index = mapping_dir + "dereplicated-MAGs-index",
+            reads = lambda wildcards: reads_of(wildcards.ID)
+        params:
+            index = mapping_dir + "dereplicated-MAGs-index/index",
+            reads_args = lambda wildcards, input: "-1 " + input.reads[0] + " -2 " + input.reads[1] if paired_end else "-U " + input.reads[0]
+        output:
+            bam = temp(mapping_dir + "{ID}-to-dereplicated-MAGs.bam"),
+            mapping_info = temp(mapping_dir + "{ID}-to-dereplicated-MAGs-mapping-info.txt")
+        threads:
+            config["threads"]
+        resources:
+            cpus = config["threads"],
+            mem_mb = config["mapping_mem"]
+        log:
+            logs_dir + "{ID}-mapping-to-dereplicated-MAGs.log"
+        benchmark:
+            benchmarks_dir + "map_to_dereplicated_MAGs-{ID}-benchmarks.tsv"
+        shell:
+            r"""
+            if [ -n "$(ls {input.index})" ]; then
+                bowtie2 --mm -q --threads {threads} -x {params.index} {params.reads_args} --no-unal 2> {output.mapping_info} | samtools sort -@ {threads} -o {output.bam} - 2> {log}
+            else
+                touch {output.bam} {output.mapping_info}
+                printf "Mapping not performed because there were no MAGs recovered.\n" > {log}
+            fi
+            """
 
 
 rule dereplicated_MAG_cov_stats:
@@ -181,7 +231,7 @@ rule dereplicated_MAG_cov_stats:
         MAGs_list = mapping_dir + "dereplicated-MAGs-list.txt"
     params:
         out_prefix = mapping_dir + "{ID}-dereplicated-MAGs-cov-stats",
-        min_read_pid = config["MAG_min_read_pid"]
+        min_read_pid = MAG_min_read_pid
     output:
         temp(mapping_dir + "{ID}-dereplicated-MAGs-cov-stats-per-ref.tsv")
     log:
@@ -359,7 +409,8 @@ rule metabat_binning:
         bams = lambda wildcards: [mapping_dir + ID + ".bam" for ID in sample_ID_list if asm_of(ID) == wildcards.asm]
     params:
         bins_dir = bins_dir,
-        prefix = bins_dir + "{asm}-bin"
+        prefix = bins_dir + "{asm}-bin",
+        min_read_pid = binning_min_read_pid
     threads:
         config["threads"]
     resources:
@@ -378,7 +429,7 @@ rule metabat_binning:
             # removing any bins from a previous run of this sample
             rm -f {params.prefix}.[0-9]*.fa {params.prefix}.[0-9]*.fasta
 
-            jgi_summarize_bam_contig_depths --outputDepth {output.depth_file} --percentIdentity 97 --minContigLength 1000 --minContigDepth 1.0  --referenceFasta {input.assembly} {input.bams} > {log} 2>&1
+            jgi_summarize_bam_contig_depths --outputDepth {output.depth_file} --percentIdentity {params.min_read_pid} --minContigLength 1000 --minContigDepth 1.0  --referenceFasta {input.assembly} {input.bams} > {log} 2>&1
 
             # only running if there are contigs with coverage information in the coverage file we just generated
             if [ $(wc -l < {output.depth_file}) -gt 1 ]; then

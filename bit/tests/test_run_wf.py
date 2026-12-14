@@ -554,6 +554,8 @@ def test_magrec_bins_each_samples_assembly_with_its_own_reads(tmp_path, reads_di
     assert {rule: jobs[rule] for rule in ("copy_assembly", "index_assembly", "mapping", "metabat_binning")} == \
            {"copy_assembly": 2, "index_assembly": 2, "mapping": 2, "metabat_binning": 2}
     assert jobs["gtdbtk_on_MAGs"] == 1 and "assemble" not in jobs and "bbduk" not in jobs
+    # binning and characterizing only, unless --derep-and-map-too
+    assert not {"dereplicate_MAGs", "map_to_dereplicated_MAGs", "index_dereplicated_MAGs", "make_MAG_by_sample_tables"} & set(jobs)
 
 
 @pytest.mark.full
@@ -565,6 +567,81 @@ def test_magrec_bins_a_co_assembly_with_every_samples_reads(tmp_path, reads_dir,
     assert isinstance(jobs, dict), jobs.stdout + jobs.stderr
     assert {rule: jobs[rule] for rule in ("copy_assembly", "index_assembly", "mapping", "metabat_binning")} == \
            {"copy_assembly": 1, "index_assembly": 1, "mapping": 2, "metabat_binning": 1}
+
+
+@pytest.fixture
+def bams_dir(tmp_path):
+    """ a BAM file per sample of the reads_dir fixture (empty: the dry runs only plan the steps) """
+    d = tmp_path / "bams"
+    d.mkdir()
+    for sample in ("s1", "s2"):
+        (d / f"{sample}.bam").touch()
+    return d
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+def test_magrec_with_bams_and_reads_takes_the_bams_in_place_of_the_first_mapping(tmp_path, reads_dir, assemblies_dir, bams_dir,
+                                                                                 ref_dbs, on_linux):
+    jobs = planned("magrec", {"reads_dir": str(reads_dir), "bams_dir": str(bams_dir), "assemblies": str(assemblies_dir),
+                              "ref_dbs_dir": str(ref_dbs), "derep_and_map_too": True}, tmp_path, env=on_linux)
+    assert isinstance(jobs, dict), jobs.stdout + jobs.stderr
+    assert jobs["import_bam"] == 2 and jobs["metabat_binning"] == 2
+    assert "mapping" not in jobs and "index_assembly" not in jobs
+    assert jobs["map_to_dereplicated_MAGs"] == 2 and jobs["make_MAG_by_sample_tables"] == 1
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+def test_magrec_with_bams_alone_ends_without_the_MAG_by_sample_tables(tmp_path, assemblies_dir, bams_dir, ref_dbs, on_linux):
+    jobs = planned("magrec", {"bams_dir": str(bams_dir), "assemblies": str(assemblies_dir), "ref_dbs_dir": str(ref_dbs),
+                              "derep_and_map_too": True}, tmp_path, env=on_linux)
+    assert isinstance(jobs, dict), jobs.stdout + jobs.stderr
+    assert jobs["import_bam"] == 2 and jobs["metabat_binning"] == 2 and jobs["dereplicate_MAGs"] == 1
+    assert not {"mapping", "link_raw_reads", "map_to_dereplicated_MAGs", "make_MAG_by_sample_tables"} & set(jobs)
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+def test_magrec_bins_a_co_assembly_with_every_samples_bam(tmp_path, bams_dir, ref_dbs):
+    co = tmp_path / "co-assembly.fa"
+    co.write_text(">k141_1\nACGT\n")
+    jobs = planned("magrec", {"bams_dir": str(bams_dir), "assemblies": str(co), "ref_dbs_dir": str(ref_dbs)}, tmp_path)
+    assert isinstance(jobs, dict), jobs.stdout + jobs.stderr
+    assert {rule: jobs[rule] for rule in ("copy_assembly", "import_bam", "metabat_binning")} == \
+           {"copy_assembly": 1, "import_bam": 2, "metabat_binning": 1}
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+def test_magrec_says_which_samples_have_no_bam(tmp_path, reads_dir, assemblies_dir, bams_dir, ref_dbs):
+    (bams_dir / "s2.bam").unlink()
+    result = planned("magrec", {"reads_dir": str(reads_dir), "bams_dir": str(bams_dir), "assemblies": str(assemblies_dir),
+                                "ref_dbs_dir": str(ref_dbs)}, tmp_path)
+    assert not isinstance(result, dict)
+    assert "for these samples: s2" in " ".join((result.stdout + result.stderr).split())
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+def test_magrec_needs_reads_or_bams(tmp_path, assemblies_dir, ref_dbs):
+    result = planned("magrec", {"assemblies": str(assemblies_dir), "ref_dbs_dir": str(ref_dbs)}, tmp_path)
+    assert not isinstance(result, dict)
+    assert "Either a reads directory (-r) or a directory of BAM files (-b) is needed" in " ".join((result.stdout + result.stderr).split())
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+def test_magrec_maps_long_reads_with_minimap2(tmp_path, assemblies_dir, ref_dbs, on_linux):
+    d = tmp_path / "long-reads"
+    d.mkdir()
+    for sample in ("s1", "s2"):
+        (d / f"{sample}.fastq.gz").touch()
+    jobs = planned("magrec", {"reads_dir": str(d), "assemblies": str(assemblies_dir), "ref_dbs_dir": str(ref_dbs),
+                              "long_reads": "ont", "derep_and_map_too": True}, tmp_path, env=on_linux)
+    assert isinstance(jobs, dict), jobs.stdout + jobs.stderr
+    assert jobs["mapping"] == 2 and jobs["map_to_dereplicated_MAGs"] == 2
+    assert "index_assembly" not in jobs and "index_dereplicated_MAGs" not in jobs
 
 
 @pytest.mark.full

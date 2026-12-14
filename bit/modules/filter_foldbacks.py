@@ -36,7 +36,7 @@ import threading
 
 from bit.modules.general import (check_if_output_dir_exists, full_prefix, color_text, log_command_run,
                                  remove_previous_outputs,
-                                 notify_premature_exit)
+                                 notify_premature_exit, read_file_problem)
 from bit.modules.match_reads import FastxReader
 
 # short reads: 13-mers, 16 shared (at least 28 bp shared as one stretch). Tested on pairs cut
@@ -197,8 +197,8 @@ def filter_foldbacks(read_1, read_2=None, output_dir="filter-foldbacks", output_
     try:
         total = sum(os.path.getsize(p) for p in ([read_1, read_2] if paired else [read_1]))
         values, written, middles = _run(work, total, "pairs" if paired else "reads", show_progress)
-    except ValueError as e:  # a problem with the input files
-        print(f"\n    {e}")
+    except (ValueError, OSError) as e:  # a problem with the input files
+        print(f"\n    {read_file_problem(e)}")
         notify_premature_exit()
     counts = Counts(values, middles)
     if paired and not written[2]:

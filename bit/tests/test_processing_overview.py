@@ -83,3 +83,14 @@ def test_bowtie2_warnings_before_its_summary_are_skipped(tmp_path):
                     "Warning: skipping mate #1 of read 'r1/1' because it was < 2 characters long\n"
                     "716144 reads; of these:\n  716144 (100.00%) were paired; of these:\n")
     assert total_reads(info, True) == 1432288
+
+
+def test_a_bam_given_without_its_unmapped_reads_gives_NA_reads(tmp_path):
+    make_sample(tmp_path, "s1", 0, {"c1": 40})
+    (tmp_path / "mapping" / "s1-mapping-info.txt").write_text(
+        "The BAM file given has no unmapped reads in it, so the total number of reads isn't known.\n")
+    out = tmp_path / "overview.tsv"
+    write_processing_overview(["s1"], out, own(tmp_path, "s1"), tmp_path / "mapping", True, genes_dir = tmp_path / "genes")
+    header, row = [l.split("\t") for l in out.read_text().splitlines()]
+    values = dict(zip(header, row))
+    assert (values["reads"], values["percent_of_reads_mapped_to_assembly"]) == ("NA", "NA")

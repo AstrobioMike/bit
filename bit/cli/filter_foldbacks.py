@@ -201,12 +201,12 @@ def main():
     if args.min_shared < 1:
         parser.error("--min-shared must be 1 or greater")
 
-    from bit.modules.general import check_files_are_found
+    from bit.modules.general import check_read_files
     from bit.modules.filter_foldbacks import filter_foldbacks, setup_output_dir
     from bit._native import set_threads
 
     read_paths = [args.input_reads] + ([args.input_reads_2] if args.input_reads_2 else [])
-    check_files_are_found(read_paths)
+    check_read_files(args.input_reads, args.input_reads_2)
     setup_output_dir(args.output_dir, args.output_prefix, args.force_overwrite,
                      reconstruct_invocation(parser, args), inputs=read_paths)
     set_threads(args.jobs)

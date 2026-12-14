@@ -362,6 +362,52 @@ def test_pairs_out_of_order_are_refused(tmp_path, rng, capsys):
     assert "Read names don't match" in capsys.readouterr().err
 
 
+def test_a_truncated_fastq_is_reported_without_a_traceback(tmp_path, rng, capsys):
+    r1, r2 = sample_pairs(rand_seq(5000, rng), 2000, "g", rng)
+    one, two = tmp_path / "r1.fq", tmp_path / "r2.fq"
+    (tmp_path / "out").mkdir()
+    write_fastq(one, r1[:500]); write_fastq(two, r2[:500])
+    text = one.read_text().rstrip("\n").split("\n")
+    one.write_text("\n".join(text[:-1]) + "\n")  # the last record loses its quality line
+    with pytest.raises(SystemExit):
+        normalize(str(one), str(two), str(tmp_path / "out"), show_progress=False)
+    assert "ends early" in capsys.readouterr().err
+
+
+def test_a_cut_off_gzip_is_reported_without_a_traceback(tmp_path, rng, capsys):
+    r1, _ = sample_pairs(rand_seq(5000, rng), 2000, "g", rng)
+    plain, cut = tmp_path / "r1.fq", tmp_path / "r1.fq.gz"
+    write_fastq(plain, r1[:5000])
+    whole = gzip.compress(plain.read_bytes())
+    cut.write_bytes(whole[:len(whole) // 2])
+    (tmp_path / "out").mkdir()
+    with pytest.raises(SystemExit):
+        normalize(str(cut), None, str(tmp_path / "out"), show_progress=False)
+    assert "incomplete or damaged" in capsys.readouterr().err
+
+
+def test_mates_in_different_formats_are_refused(tmp_path, rng, capsys):
+    r1, r2 = sample_pairs(rand_seq(5000, rng), 2000, "g", rng)
+    one, two = tmp_path / "r1.fq", tmp_path / "r2.fa"
+    (tmp_path / "out").mkdir()
+    write_fastq(one, r1[:500])
+    two.write_text("".join(f">{name}\n{seq}\n" for name, seq, *_ in r2[:500]))
+    with pytest.raises(SystemExit):
+        normalize(str(one), str(two), str(tmp_path / "out"), show_progress=False)
+    captured = capsys.readouterr()
+    assert "different formats" in captured.out + captured.err
+
+
+def test_cli_refuses_the_same_file_for_both_mates(tmp_path, rng):
+    r1, _ = sample_pairs(rand_seq(5000, rng), 2000, "g", rng)
+    one = tmp_path / "r1.fq"
+    write_fastq(one, r1[:500])
+    import subprocess
+    done = subprocess.run(["bit", "normalize-reads", "-i", str(one), "-I", str(one), "-o", str(tmp_path / "out")],
+                          capture_output=True, text=True)
+    assert done.returncode != 0 and "same file" in done.stdout + done.stderr
+
+
 def test_pairs_filling_whole_batches_are_read(tmp_path, rng):
     r1, r2 = sample_pairs(rand_seq(5000, rng), 2000, "g", rng)
     counts, _ = run(tmp_path, r1[:2 * 8192], r2[:2 * 8192])

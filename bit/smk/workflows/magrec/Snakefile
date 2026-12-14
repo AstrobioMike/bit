@@ -23,9 +23,38 @@ SMK = workflow.basedir if os.path.isdir(os.path.join(workflow.basedir, "envs")) 
 
 include: os.path.join(SMK, "rules", "common.smk")
 
-# finding the input reads and samples (shared with the other read-based workflows); they're used as given (already
-# quality-filtered, as for the assemblies)
-include: os.path.join(SMK, "rules", "reads.smk")
+# the reads (optional when BAM files of them mapped to the assemblies are given), the BAM files, and the samples
+have_reads = bool(config["reads_dir"])
+given_bams_dir = config.get("bams_dir")
+long_reads = config.get("long_reads")
+derep_and_map = config.get("derep_and_map_too", False)   # dRep and the MAG-by-sample tables only when asked for
+if not have_reads and not given_bams_dir:
+    exit_with_message("Either a reads directory (-r) or a directory of BAM files (-b) is needed :(")
+if long_reads:
+    config["single_end"] = True   # long reads are single reads
+
+if have_reads:
+    # finding the input reads and samples (shared with the other read-based workflows); they're used as given (already
+    # quality-filtered, as for the assemblies)
+    include: os.path.join(SMK, "rules", "reads.smk")
+else:
+    # the samples are those with a BAM file (or those listed with -s)
+    paired_end = not config["single_end"]
+    sample_IDs_file = "sample-IDs.txt"
+    found_bams = sorted(f[:-len(".bam")] for f in os.listdir(given_bams_dir) if f.endswith(".bam"))
+    if not found_bams:
+        exit_with_message(f"No BAM files (<sample ID>.bam) were found in '{given_bams_dir}' :(")
+    sample_ID_list = read_id_list(config["sample_ids_file"]) if config["sample_ids_file"] else found_bams
+    with open(sample_IDs_file, "w") as f:
+        f.write("".join(ID + "\n" for ID in sample_ID_list))
+
+# {sample ID: its BAM file} when BAM files are given (in place of mapping the reads to the assemblies here)
+given_bams = {}
+if given_bams_dir:
+    given_bams = {ID: os.path.join(given_bams_dir, ID + ".bam") for ID in sample_ID_list}
+    not_found = [ID for ID, path in given_bams.items() if not os.path.isfile(path)]
+    if not_found:
+        exit_with_message(f"No BAM file (<sample ID>.bam) was found in '{given_bams_dir}' for these samples: {', '.join(not_found)}")
 
 wildcard_constraints:
     ID = "|".join(re.escape(ID) for ID in sample_ID_list) or "[^/]+"
@@ -70,7 +99,7 @@ else:
 # the run's copy of each assembly has its name in front of every contig's (so contigs of different assemblies can't
 # share a name when the MAGs are pooled), e.g. "sample-1_k141_77"
 asm_path = lambda name: assemblies_dir + name + ".fasta"
-reads_of = lambda ID: [raw_reads_dir + ID + suffix for suffix in input_suffixes]
+reads_of = (lambda ID: [raw_reads_dir + ID + suffix for suffix in input_suffixes]) if have_reads else None
 
 ########################################
 ######### Reference databases ##########

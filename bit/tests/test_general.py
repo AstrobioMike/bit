@@ -780,3 +780,39 @@ def test_files_only_outputs_may_be_replaced_in_the_current_directory(tmp_path, m
     remove_previous_outputs(".", ["s1-summary.tsv", "s1-filtered.fastq.gz"], "s1-command-execution-info.txt",
                             files_only=True)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.txt"]
+
+
+def test_check_read_files_refuses_the_same_file_twice(tmp_path, capsys):
+    from bit.modules.general import check_read_files
+    r = tmp_path / "r.fq"
+    r.write_text("@a\nACGT\n+\nIIII\n")
+    with pytest.raises(SystemExit):
+        check_read_files(str(r), str(r))
+    assert "same file" in capsys.readouterr().out
+
+
+def test_check_read_files_refuses_mixed_formats(tmp_path, capsys):
+    from bit.modules.general import check_read_files
+    one, two = tmp_path / "r1.fq", tmp_path / "r2.fa"
+    one.write_text("@a\nACGT\n+\nIIII\n")
+    two.write_text(">a\nACGT\n")
+    with pytest.raises(SystemExit):
+        check_read_files(str(one), str(two))
+    assert "different formats" in capsys.readouterr().out
+
+
+def test_check_read_files_accepts_a_matching_pair(tmp_path):
+    from bit.modules.general import check_read_files
+    import gzip
+    one, two = tmp_path / "r1.fq", tmp_path / "r2.fq.gz"
+    one.write_text("@a\nACGT\n+\nIIII\n")
+    with gzip.open(two, "wt") as f:
+        f.write("@a\nACGT\n+\nIIII\n")
+    check_read_files(str(one), str(two))
+    check_read_files(str(one))
+
+
+def test_read_file_problem_explains_a_cut_off_gzip():
+    from bit.modules.general import read_file_problem
+    assert "incomplete or damaged" in read_file_problem(OSError("incomplete deflate stream"))
+    assert read_file_problem(ValueError("A fastq record in 'r.fq' ends early.")) == "A fastq record in 'r.fq' ends early."

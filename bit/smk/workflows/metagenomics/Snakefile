@@ -94,6 +94,9 @@ kofamscan_db_dir = ref_db_dir("kofamscan-db")
 localrules: all, tax_name_genes
 
 # each sample's reads mapped to its own assembly (rules/mapping.smk, shared with magrec)
+# (always from reads here, with bowtie2: no BAM files given, no long reads), and the MAGs always dereplicated and the
+# reads mapped to them for the MAG-by-sample tables
+have_reads, given_bams, long_reads, derep_and_map = True, {}, None, True
 asm_of = lambda ID: ID
 asm_path = lambda name: assemblies_dir + name + "-assembly.fasta"
 reads_of = lambda ID: [filtered_reads_dir + ID + suffix for suffix in filtered_suffixes]

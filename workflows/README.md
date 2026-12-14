@@ -151,7 +151,7 @@ The read files are found in the reads directory the same way `bit assemble` find
   - KO annotations per MAG ("MAG-level-KO-annotations.tsv")
   - MAG-level KO summaries via KEGGDecoder ("MAG-KEGG-Decoder-out.html" and "MAG-KEGG-Decoder-out.tsv")
   - the MAGs of all samples dereplicated at 95% average nucleotide identity (about the species level; see `--derep-ani`), each MAG listed with the one standing for it, picked by checkm2's estimates ("dereplicated-MAGs.tsv")
-  - MAG-by-sample tables of the dereplicated MAGs, from mapping each sample's reads to all of them together (so a read goes to the MAG it matches best), counting only reads mapped at >= 95% identity (see `--MAG-min-read-pid`; reads of organisms without a MAG otherwise land on their closest relative):
+  - MAG-by-sample tables of the dereplicated MAGs, from mapping each sample's reads to all of them together (so a read goes to the MAG it matches best), counting only reads mapped at an identity of at least `--derep-ani` (95% by default):
     - detection: the percent of the MAG's bases covered by at least one read ("MAG-detection-by-sample.tsv")
     - the percent of the sample's reads that mapped to it, mates counted separately ("MAG-percent-of-reads-by-sample.tsv")
     - mean coverage ("MAG-coverage-by-sample.tsv")
@@ -168,11 +168,14 @@ The read files are found in the reads directory the same way `bit assemble` find
 ## MAGrec
 MAG recovery from reads and already-generated assemblies.
 
-  - [bowtie2](https://github.com/BenLangmead/bowtie2) for mapping the reads to the assemblies
+  - [bowtie2](https://github.com/BenLangmead/bowtie2) for mapping short reads
+  - [minimap2](https://github.com/lh3/minimap2) for mapping long reads
   - [metabat2](https://bitbucket.org/berkeleylab/metabat/src) for binning
   - [checkm2](https://github.com/chklovski/CheckM2#checkm2) for estimating quality of the bins
   - [GTDB-tk](https://github.com/Ecogenomics/GTDBTk#gtdb-tk) for assigning taxonomy of the MAGs (bit-tax-db on a Mac)
-  - [dRep](https://github.com/MrOlm/drep) for dereplicating the MAGs of all assemblies, to which every sample's reads are then mapped for the MAG-by-sample tables
+  - [dRep](https://github.com/MrOlm/drep) for dereplicating the MAGs of all assemblies, to which every sample's reads are then mapped for the MAG-by-sample tables (only with `--derep-and-map-too`)
+
+By default the run ends at the bins and MAGs, with their quality estimates and taxonomy. `--derep-and-map-too` also dereplicates the MAGs of all assemblies and maps each sample's reads to them for the MAG-by-sample tables (as the metagenomics workflow always does).
 
 The reads (`-r`) are found as for the metagenomics workflow and used as given, so they should be quality-filtered already (as they were for assembling). The assemblies (`-a`) are either:
 
@@ -181,10 +184,14 @@ The reads (`-r`) are found as for the metagenomics workflow and used as given, s
 
 In the run's copy of each assembly, every contig name gets the assembly's name in front of it (e.g. "sample-1_k141_77", or the co-assembly's file name without its extension), so contigs of different assemblies can't share a name.
 
+If you're done your own mapping, BAM files (`-b`) can be provided, one per sample, named `<sample ID>.bam`, instead of magrec mapping reads to the assemblies. Their reference names need to be the assemblies' contig names (meaning they need to match what they are in the files given with `-a`). With BAM files the reads are optional. Without reads, `--derep-and-map-too` dereplicates the MAGs but makes no MAG-by-sample tables (which need each sample's reads mapped to the dereplicated MAGs). A BAM file without the unmapped reads in it leaves the sample's total read count unknown ("NA" in the processing overview).
+
+With `--long-reads ont`, the read-identity cutoffs are lowered for the reads' own errors: 90% for the coverage used in binning (`--binning-min-read-pid`, 97% otherwise), and 5 points under `--derep-ani` for the MAG-by-sample tables.
+
 ### Outputs
 - **`assemblies/`**: the run's copies of the assemblies, and their summary metrics ("assembly-summaries.tsv")
 - **`read-mapping/`**: bam files of each sample's reads mapped to its assembly (or the co-assembly), the mapping summary info, and the depth info used with metabat
-- **`bins/`** and **`MAGs/`**: as for the [metagenomics](#metagenomics) workflow (without the KO annotations and KEGG-Decoder summaries)
+- **`bins/`** and **`MAGs/`**: as for the [metagenomics](#metagenomics) workflow (without the KO annotations and KEGG-Decoder summaries; the dereplicated-MAGs and MAG-by-sample tables when `--derep-and-map-too` is set)
 - **`processing-overview.tsv`**: per sample, the number of bins and MAGs of the assembly its reads were mapped to, and the percent of its reads that mapped to that assembly, its bins and its MAGs
 
 ---

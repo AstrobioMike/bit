@@ -66,11 +66,11 @@ NEXTERA_READ_THROUGH = {
     "illumina_nextera_i7": "CTGTCTCTTATACACATCTCCGAGCCCACGAGAC",
     "illumina_nextera_i5": "CTGTCTCTTATACACATCTGACGCTGCCGACGA",
 }
-from bit.modules.general import (check_if_output_dir_exists, full_prefix,
+from bit.modules.general import (check_if_output_dir_exists, check_read_files, full_prefix, is_fastq, read_file_problem,
                                  log_command_run,
                                  notify_premature_exit)
 
-TARGET_DEPTH = 120
+TARGET_DEPTH = 100
 KMER_SIZE = 25
 DENSITY = 2
 # the quantile of a read's anchor depths it's judged by (Nov 2026; it was 0.1 with minor branches on, which is now
@@ -145,14 +145,9 @@ def setup_output_dir(output_dir, output_prefix, force_overwrite, full_cmd_execut
     log_command_run(full_cmd_executed, output_dir, log)
 
 
-def _is_fastq(path):
-    import gzip
-    opener = gzip.open if _is_gzipped(path) else open
-    with opener(path, "rt") as f:
-        for line in f:
-            if line.strip():
-                return line.startswith("@")
-    return True
+# what the compiled core says about an input file it can't read as given; reported without a traceback
+INPUT_PROBLEMS = ("Read names", "ran out before", "ends early", "Unexpected fastq format", "doesn't look like fasta or fastq",
+                  "deflate stream", "gzip header")
 
 
 def _is_gzipped(path):
@@ -446,7 +441,9 @@ def normalize(read_1, read_2=None, output_dir="normalize-reads", output_prefix="
 
     paired = read_2 is not None
     adapters = {**BUILTIN_ADAPTERS, **NEXTERA_READ_THROUGH} if trim_adapters else None
-    paths = output_paths(output_dir, output_prefix, paired, _is_fastq(read_1))
+    check_read_files(read_1, read_2)
+    fastq = is_fastq(read_1)
+    paths = output_paths(output_dir, output_prefix, paired, fastq)
     inputs = [read_1] + ([read_2] if paired else [])
     total = sum(os.path.getsize(p) for p in inputs)
     out_1 = paths["r1"] if paired else paths["reads"]
@@ -490,9 +487,9 @@ def normalize(read_1, read_2=None, output_dir="normalize-reads", output_prefix="
         projection_capped = counted.projection_capped
         del counted
         _normalize_again(native, totals, out_1, out_2, over_1, over_2, k, density, target_depth, settings, show_progress)
-    except ValueError as e:
-        if "Read names" in str(e) or "ran out before" in str(e):
-            print(f"\n    {e}", file=sys.stderr)
+    except (ValueError, OSError) as e:
+        if any(problem in str(e) for problem in INPUT_PROBLEMS):
+            print(f"\n    {read_file_problem(e)}", file=sys.stderr)
             notify_premature_exit()
         raise
 

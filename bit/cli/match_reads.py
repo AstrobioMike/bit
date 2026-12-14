@@ -153,11 +153,12 @@ def main():
     if args.input_reads_2 and args.min_frac_of_seq > 0:
         parser.error("--min-frac-of-seq only applies to single-end input")
 
-    from bit.modules.general import check_files_are_found
+    from bit.modules.general import check_files_are_found, check_read_files
     from bit.modules.match_reads import match_reads, setup_output_dir
 
     input_paths = args.refs + [args.input_reads] + ([args.input_reads_2] if args.input_reads_2 else [])
     check_files_are_found(input_paths)
+    check_read_files(args.input_reads, args.input_reads_2)
     setup_output_dir(args.output_dir, args.output_prefix, args.force_overwrite,
                      reconstruct_invocation(parser, args), inputs=input_paths)
 

@@ -40,7 +40,7 @@ from pathlib import Path
 from tqdm import tqdm # type: ignore
 
 from bit.modules.general import (check_if_output_dir_exists, full_prefix, is_gzipped, log_command_run,
-                                 notify_premature_exit, report_message, spinner)
+                                 notify_premature_exit, read_file_problem, report_message, spinner)
 
 
 _COMP = str.maketrans("ACGTacgt", "TGCAtgca")
@@ -362,8 +362,8 @@ def match_reads(ref_paths, read_1, read_2=None, output_dir="match-reads", output
                 read_1, read_2, min_frac_of_seq, paths["hits"], "\t".join(header),
                 [name for name, _ in refs], None if per_seq else [seq_label(si) for si in range(len(seqs))],
                 SORT_BUFFER_ROWS, on_progress, reads_out)
-        except ValueError as e:  # a problem with the read files
-            print(f"\n\n    {e}")
+        except (ValueError, OSError) as e:  # a problem with the read files
+            print(f"\n\n    {read_file_problem(e)}")
             notify_premature_exit()
         n_total, n_unique, n_ambig = counts[:3]
         for counter, values in zip((unique_counts, ambig_counts, seq_unique_counts, seq_ambig_counts), counts[3:]):

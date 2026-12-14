@@ -253,19 +253,20 @@ def main():
     if args.no_discovery and not args.seqs_to_count:
         parser.error("--no-discovery mode needs sequences to count (passed to --seqs-to-count)")
 
-    from bit.modules.general import check_files_are_found, notify_premature_exit
+    from bit.modules.general import check_files_are_found, check_read_files, notify_premature_exit, read_file_problem
     from bit.modules.find_overrep import setup_output_dir, write_outputs, summary_lines
 
     read_paths = [args.input_reads] + ([args.input_reads_2] if args.input_reads_2 else [])
     input_paths = read_paths + [p for p in (args.adapters, args.seqs_to_count) if p]
     check_files_are_found(input_paths)
+    check_read_files(*read_paths)
     setup_output_dir(args.output_dir, args.output_prefix, args.force_overwrite,
                      reconstruct_invocation(parser, args), inputs=input_paths)
 
     try:
         result = run(args, read_paths)
     except (ValueError, OSError) as e:
-        print(f"\n    {e}")
+        print(f"\n    {read_file_problem(e)}")
         notify_premature_exit()
 
     paths = write_outputs(result, args.output_dir, args.output_prefix)

@@ -11,6 +11,10 @@ import glob
 import os
 
 
+# how magrec's summary of a BAM file given without its unmapped reads starts (rules/mapping.smk, rule import_bam)
+TOTAL_UNKNOWN = "The BAM file given has no unmapped reads in it"
+
+
 def total_reads(mapping_info_path, paired):
     """
     reads given to bowtie2 (mates counted separately), from its summary's "N reads; of these:" line (any warnings bowtie2
@@ -83,9 +87,12 @@ def write_processing_overview(sample_IDs, out_path, assembly_of, mapping_dir, pa
         if binning:
             row += [str(len(bins)), str(len(MAGs))]
 
-        reads = total_reads(os.path.join(mapping_dir, f"{sample}-mapping-info.txt"), paired)
+        info = os.path.join(mapping_dir, f"{sample}-mapping-info.txt")
+        reads = total_reads(info, paired)
         mapped = mapped_reads_per_contig(os.path.join(mapping_dir, f"{sample}-mapped-reads-per-contig.tsv"))
-        row += [str(reads), percent(sum(mapped.values()), reads)]
+        # the total isn't known when a BAM file given without the unmapped reads stood in for the mapping (magrec)
+        unknown = reads == 0 and open(info).read().startswith(TOTAL_UNKNOWN)
+        row += ["NA" if unknown else str(reads), percent(sum(mapped.values()), reads)]
         if binning:
             for genomes in (bins, MAGs):
                 row.append(percent(sum(mapped.get(c, 0) for c in contigs_in(genomes)), reads))

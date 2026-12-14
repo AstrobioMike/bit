@@ -19,50 +19,41 @@ def build_parser(parent_subparsers=None, show_fine=False):
 
     desc = """
         This program normalizes read depth (e.g., prior to assembly) and is, with default settings,
-        geared towards retaining low-abundance members while keeping assemblies clean. Run with `-H` to see
-        the detailed help menu, including how the program works and fine-tuning parameters.
+        geared towards retaining low-abundance sequence while also handling recurrent errors when thinning out high-abundance
+        sequence. Run with `-H` to see the detailed help menu, including how the program works and fine-tuning parameters.
         """
 
     detailed_desc = desc + """
 
-        HOW IT WORKS: One of my favorites, bbnorm, keeps or drops a read roughly based on its median
+        PURPOSE: One of my favorites, bbnorm, keeps or drops a read roughly based on its median
         k-mer depth. This means, by design, a read that holds some sequence from a rare genome/minority
-        variant that sits alongside a larger stretch of sequence that is shared with a more abundant
-        genome will likely be dropped (losing that rare sequence component). Here a read is judged
-        by the depth of its 25% least-covered k-mers instead (--novel-fraction), so reads holding rare
-        sequence are kept, while a closely related strain's scattered differences (a few low k-mers in an
-        otherwise deep read) are thinned along with the abundant strain, so its assembly doesn't blend in
-        the minor strain's variants. --retain-more-rare-variants keeps more of those minority-variant reads
-        (judging reads by their 10% least-covered k-mers, and keeping reads on a minor branch), at the cost of
-        contigs that can blend closely related strains.
+        variant and also holds a larger stretch of sequence that is shared with a more abundant
+        genome will likely be dropped (losing that rare sequence component). bbnorm mindepth=1 can help with that,
+        but run that way it also keeps many more of the error-carrying reads from high-abundance genomes than its
+        default mode does, which can lead to more errors in the assemblies and possible fragmentation of high-abundance
+        buggers. This program tries to cover both of those scenarios in one default mode, while being 6-10x faster.
 
-        The reads are read twice, with standard Illumina adapters, adapter read-through (if paired-end),
+        HOW IT WORKS: The reads are read twice, with standard Illumina adapters, adapter read-through (if paired-end),
         and poly-G tails trimmed off in both passes (--no-adapter-trimming turns this off). The first
-        pass counts how many reads hold each k-mer, counting exact duplicates only once, so the errors
-        they share don't pass for sequence seen in two reads. The second judges and writes: k-mers in
-        fewer than --min-reads reads, or far rarer than the k-mers around them, are judged as sequencing
-        errors and therefore don't contribute to the read's depth, as are well-covered k-mers seen almost
-        only on one strand and well under the depth around them (likely systematic errors).
+        pass counts how many reads hold each k-mer (counting exact duplicates only once, so the errors
+        they share don't pass for sequence seen in two reads). The second pass judges and writes: k-mers in
+        fewer than --min-reads reads, or k-mers far less abundant than the k-mers around them, or k-mers that are well-covered
+        but seen almost entirely only on one strand and well under the depth around them (which are likely systematic errors,
+        like Illumina GGC) are considered error k-mers and therefore don't contribute to the read's k-mer-based depth.
+
         A k-mer seen in too few reads but with every base at Q20 or above is taken for rare sequence
         rather than an error, so the read is kept for it (it still counts as an error for holding back reads
-        with errors, below). This is only done when the quality scores tell errors from the rest: if error
-        k-mers are above Q20 nearly as often as the others, the scores aren't used, and the summary says so.
-        A read's depth is the read count of the k-mer at the 25th percentile of its k-mers' counts
-        (--novel-fraction; the lowest quarter of them are at or under it). A read at or under
-        --target-depth is kept (the target is a read depth; the k-mer depth it comes to follows from
-        --kmer-size and the reads' length). Reads over it are thinned to about the target: each is kept with a probability
-        of about target / its depth, and reads holding a k-mer judged an error are kept at a tenth of the rate
-        of those without one (which are kept a little more to make up the number). Whether a read is kept
-        is set by its own sequence, not by where it falls in the input. Only one copy of an exact
-        duplicate is written where reads are thinned (reads at or under the target keep all their duplicate
-        copies, which can help assemblers hold on to low-coverage sequence). Kept reads are written in
-        input order, and mates stay together. A k-mer's count can't go higher than 65,535 in the table used, so
-        reads with k-mers that deep are normalized again on their own in a second pass. With --retain-more-rare-variants, reads with 2 or more k-mers on a minor
-        branch (k-mers in 3+ reads, at 2-50% of the read's trusted k-mer depth: a minority variant) are also
-        kept up to half the target for that branch.
+        with errors, mentioned below). This is only done when the quality scores actually tell errors from the rest: if suspected error
+        k-mers are above Q20 nearly as often as the other k-mers, quality scores aren't used at all.
 
-        OUTPUTS: normalized_R1/R2 (or normalized, if single-end); summary.tsv; with --depth-table,
-        depths.tsv.gz, each kept read's typical k-mer depth in the whole input.
+        A read's depth is the read count of the k-mer at the 25th percentile (--novel-fraction) of its k-mers' counts.
+        A read with its depth at or under --target-depth is kept. (The --target-depth parameter is read depth, normal coverage of the sequence,
+        not k-mer depth. The k-mer depth used under the hood comes from --kmer-size and the reads' length.) Reads over --target-depth
+        are thinned to about the target. Each read is kept with a probability of about target / its depth, and reads holding a k-mer judged
+        to be a likely error are kept at a tenth of the rate of those without one.
+
+        OUTPUTS: normalized_{R1,R2}.fastq.gz (or just normalized.fastq.gz, if single-end); a summary.tsv; if --depth-table
+        if provided, you also get a depths.tsv.gz which lists each kept read's typical k-mer depth in the whole input.
         """
 
     description = detailed_desc if show_fine else desc
@@ -124,8 +115,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
         "--output-prefix",
         metavar="<STR>",
         default="",
-        help=("String to be prepended to output files (a '-' is automatically added unless it ends in '-' or '_'; "
-              "default: '')"),
+        help=("Name to prepend to output files (default: '')"),
     )
 
     general.add_argument(
@@ -180,7 +170,7 @@ def _add_fine_tuning_arguments(target, hidden=False):
     target.add_argument(
         "--depth-table",
         action="store_true",
-        help=h("Also write each kept read's k-mer depth in the whole input (depths.tsv.gz)"),
+        help=h("Also write each kept read's k-mer depth (depths.tsv.gz)"),
     )
 
     target.add_argument(
@@ -231,18 +221,17 @@ def _add_fine_tuning_arguments(target, hidden=False):
     target.add_argument(
         "--retain-more-rare-variants",
         action="store_true",
-        help=h(f"Keep more reads carrying minority variants (e.g., a low-abundance strain of an abundant "
-               f"species): reads are judged by their {100 * RARE_VARIANT_NOVEL_FRACTION:g}%% least-covered k-mers "
-               f"(unless --novel-fraction is given) and reads on a minor branch are kept. Closely related "
-               f"strains can then assemble as blended contigs"),
+        help=h(f"Keep more reads carrying minority variants: reads are judged by their {100 * RARE_VARIANT_NOVEL_FRACTION:g}%% least-covered k-mers "
+               f"(unless --novel-fraction is given). Closely related "
+               f"strains may assemble as blended contigs"),
     )
 
     target.add_argument(
         "--no-adapter-trimming",
         action="store_true",
         help=h("Add this flag to skip trimming adapters (built-in Illumina adapters, any other the read pairs "
-               "show where mates overlap past a short insert) and poly-G tails. Trimming is fast and best left on: untrimmed adapters can "
-               "wreak havoc on assembly"),
+               "show where mates overlap past a short insert) and poly-G tails. Trimming is fast and probably best just left on: untrimmed adapters can "
+               "wreak havoc on the assembly"),
     )
 
 
@@ -284,12 +273,12 @@ def main():
         parser.error("--memory explicitly sets the memory to be used, while --max-memory caps the size estimated from the input; "
                      "they can't both be specified")
 
-    from bit.modules.general import check_files_are_found
+    from bit.modules.general import check_read_files
     from bit.modules.normalize_reads import normalize, setup_output_dir
     from bit._native import set_threads
 
     inputs = [args.input_reads] + ([args.input_reads_2] if args.input_reads_2 else [])
-    check_files_are_found(inputs)
+    check_read_files(args.input_reads, args.input_reads_2)
     setup_output_dir(args.output_dir, args.output_prefix, args.force_overwrite,
                      reconstruct_invocation(parser, args), inputs)
     set_threads(args.jobs)

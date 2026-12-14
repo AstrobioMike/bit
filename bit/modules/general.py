@@ -95,6 +95,41 @@ def check_files_are_found(paths_list):
             notify_premature_exit()
 
 
+def is_fastq(path):
+    """ True if a (possibly gzipped) read file's first record is fastq, False if fasta; an empty file counts as fastq """
+    import gzip
+    opener = gzip.open if is_gzipped(path) else open
+    with opener(path, "rt") as f:
+        for line in f:
+            if line.strip():
+                return line.startswith("@")
+    return True
+
+
+def check_read_files(read_1, read_2=None):
+    """ Exits with a message if the read files aren't there, if both mates are the same file, or if one mate is
+    fasta and the other fastq """
+    check_files_are_found([read_1] + ([read_2] if read_2 else []))
+    if not read_2:
+        return
+    if os.path.realpath(read_1) == os.path.realpath(read_2):
+        print(f"\n    The same file was given for both read files: {read_1}")
+        notify_premature_exit()
+    if is_fastq(read_1) != is_fastq(read_2):
+        print("\n    The two read files are in different formats (one fasta, one fastq); they need to be the same.")
+        notify_premature_exit()
+
+
+def read_file_problem(error):
+    """ The message to print for an error raised while reading input reads: a cut-off or damaged gzip gets a plain
+    explanation, anything else (truncated records, mismatched mates, unreadable formats) is printed as raised """
+    if any(s in str(error) for s in ("deflate stream", "gzip header", "invalid block type", "invalid stored block",
+                                     "invalid distance", "incorrect header check", "corrupt deflate")):
+        return (f"A gzipped input file couldn't be read through to its end ({error}); it may be incomplete or "
+                "damaged.")
+    return str(error)
+
+
 def is_protected_dir(path):
     """
     True if removing `path` would take out the current working directory, any directory
