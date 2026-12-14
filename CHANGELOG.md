@@ -34,7 +34,7 @@
 - `bit assemble`
   - `--run-bbnorm` is removed, `--normalize` takes its place
   - the final assembly is now named `<sample>.fasta` (instead of `<sample>-assembly.fasta`)
-
+- some handling of under-the-hood conda environments
 
 ---
 
