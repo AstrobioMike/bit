@@ -33,7 +33,20 @@ def default_conda_prefix():
 KNOWN_PATH_ENVS = {
     "classify-seqs.yaml": "bit-classify-seqs",
     "magrec.yaml": "bit-magrec",
+    "magrec-osx.yaml": "bit-magrec",
 }
+
+# environment files with a version of their own for macOS, {environment file: its macOS version} (GTDB-Tk can't be
+# installed there, and isn't run there either)
+MACOS_ENV_FILES = {
+    "magrec.yaml": "magrec-osx.yaml",
+}
+
+
+def platform_env_file(name):
+    """ the environment file to use on this system for the given one (its macOS version on macOS, if it has one) """
+    import sys
+    return MACOS_ENV_FILES.get(name, name) if sys.platform == "darwin" else name
 
 
 def known_env_path(env_name, conda_prefix=None):
@@ -47,6 +60,7 @@ KNOWN_ENV_INSTALL_NOTES = {
                    "otherwise installing CheckM (v1, which dRep depends on) tries to download its 1.4 GB of data, which "
                    "isn't used (dRep is given checkm2's estimates)",
 }
+KNOWN_ENV_INSTALL_NOTES["magrec-osx.yaml"] = KNOWN_ENV_INSTALL_NOTES["magrec.yaml"]
 
 
 def _checkm_data_stub(work_dir):
@@ -118,6 +132,28 @@ def create_known_env(env_name, yaml_path, env_path, without_channels=False):
             report_message("Please check the error below:")
             print("\n" + str(e) + "\n")
             exit(1)
+
+
+def set_up_known_envs(envs):
+    """
+    Creates those of the conda environments bit sets up itself, [(name, environment file, path)], that aren't there
+    yet: from the conda channels, or where they can't be reached, from what conda's configuration here can find without
+    them; stops saying how to install them by hand when neither works. Returns those created.
+    """
+    from bit.modules.connectivity import known_path_envs_note, require_internet, sites_answer
+    to_create = [(name, env_file, path) for name, env_file, path in envs if not os.path.isdir(path)]
+    if not to_create:
+        return []
+    urls = conda_env_urls([env_file for _, env_file, _ in to_create])
+    if sites_answer(urls):
+        for name, env_file, path in to_create:
+            create_known_env(name, env_file, path)
+        return to_create
+    failed = create_known_envs_without_channels(to_create)
+    if failed:
+        require_internet(urls, what=None, env_note=known_path_envs_note(
+            [e for e in to_create if e[0] in failed], failed))
+    return to_create
 
 
 def create_known_envs_without_channels(envs):

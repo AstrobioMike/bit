@@ -114,6 +114,13 @@ def build_parser(parent_subparsers=None, show_fine=False):
         help=wrap_help("Run assembly in '--isolate' mode rather than '--meta' (spades assembler only)"),
     )
 
+    general.add_argument(
+        "--setup-envs-only",
+        action="store_true",
+        help=wrap_help("Only set up the conda environment this uses (bit-assemble), e.g. ahead of a run on a machine "
+                       "without internet access") if show_fine else argparse.SUPPRESS,
+    )
+
     add_help(general, detailed=wrap_help("Show detailed help, including fine-tuning parameters"))
     add_version_arg(general)
 
@@ -176,6 +183,14 @@ def main():
         sys.exit(0)
 
     args = parser.parse_args()
+
+    if args.setup_envs_only:
+        from types import SimpleNamespace
+        from bit.modules.assemble import check_conda_env
+        config = check_conda_env(SimpleNamespace(dry_run=False))
+        report_message("CONDA ENVIRONMENT SET UP!", color="green")
+        print(f"    It's at: {config.conda_env}\n")
+        sys.exit(0)
 
     check_required_inputs(args)
 

@@ -47,6 +47,7 @@ SHARED_FILES = (
     "envs/keggdecoder.yaml",
     "envs/kofamscan.yaml",
     "envs/magrec.yaml",
+    "envs/magrec-osx.yaml",
     "envs/megahit.yaml",
     "envs/qc.yaml",
 )

@@ -2,7 +2,7 @@
 
 import os
 import sys
-from bit.modules.snakemake import KNOWN_PATH_ENVS, RUN_INFO_DIR
+from bit.modules.snakemake import KNOWN_PATH_ENVS, RUN_INFO_DIR, platform_env_file
 
 # what a run writes about itself, apart from its results (the steps' logs and benchmarks; bit writes the config used and
 # the command there too)
@@ -18,8 +18,10 @@ def env(name):
     """
     Path of one of the shared conda environment files (SMK is set by the workflow's Snakefile), or, for those bit sets
     up itself under a known name in the conda prefix (bit.modules.snakemake.KNOWN_PATH_ENVS), that environment once
-    it's there. Until then, snakemake creates it from the file as usual (under its hashed name).
+    it's there. Until then, snakemake creates it from the file as usual (under its hashed name). On macOS, a file with a
+    version of its own for there (bit.modules.snakemake.MACOS_ENV_FILES) is that version.
     """
+    name = platform_env_file(name)
     conda_prefix = workflow.deployment_settings.conda_prefix
     if name in KNOWN_PATH_ENVS and conda_prefix:
         known = os.path.join(os.path.abspath(str(conda_prefix)), KNOWN_PATH_ENVS[name])

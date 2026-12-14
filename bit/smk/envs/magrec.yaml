@@ -7,8 +7,7 @@ dependencies:
     - python=3.12
     - bowtie2=2.5.5
     - minimap2=2.31
-    - bbmap=40.05
-    - samtools=1.24
+    - samtools=1.23.1
     - metabat2=2.18
     - checkm2=1.1.0
     - gtdbtk=2.8.0

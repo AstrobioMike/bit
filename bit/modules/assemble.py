@@ -10,8 +10,7 @@ from bit.modules.general import (report_message,
                        get_package_path,
                        color_text,
                        log_command_run)
-from bit.modules.snakemake import (build_snakemake_cmd, run_snakemake as run_snakemake_cmd, known_env_path,
-                                   create_known_env)
+from bit.modules.snakemake import build_snakemake_cmd, run_snakemake as run_snakemake_cmd, known_env_path
 import sys
 import platform
 
@@ -99,7 +98,6 @@ def check_conda_env(config):
         report_failure("Please use linux-64 or osx-64.", "yellow")
 
     if not os.path.exists(conda_env_path):
-        from bit.modules.snakemake import conda_env_urls
         if getattr(config, "dry_run", False):
             # a dry run installs nothing, as snakemake's doesn't: it only says the environment would be created
             print(f"\n    {color_text('The conda environment bit-assemble is not set up yet. The run would first create it at:', 'yellow')}"
@@ -108,14 +106,8 @@ def check_conda_env(config):
             return config
         # creating the environment downloads its programs from the conda channels; where they can't be reached, it's
         # tried without them, from whatever conda's configuration here can find (e.g. a local channel)
-        from bit.modules.connectivity import require_internet, known_path_env_note, sites_answer
-        if sites_answer(conda_env_urls([yaml_path])):
-            create_known_env(conda_env, yaml_path, conda_env_path)
-        else:
-            failed = create_known_env(conda_env, yaml_path, conda_env_path, without_channels=True)
-            if failed:
-                require_internet(conda_env_urls([yaml_path]), what=None,
-                                 env_note=known_path_env_note(conda_env, yaml_path, conda_env_path, {conda_env: failed}))
+        from bit.modules.snakemake import set_up_known_envs
+        set_up_known_envs([(conda_env, yaml_path, conda_env_path)])
 
     config.conda_env = conda_env_path   # the path, so activation works wherever the bit environment lives
     return config

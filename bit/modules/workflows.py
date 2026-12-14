@@ -91,6 +91,8 @@ class Workflow:
     ref_dbs_in_output_dir: bool  # without a reference-database directory, they go in the output directory
     runs_gtdbtk: object      # settings -> whether a run uses GTDB-Tk (where it runs), or None for never
     downloads_from: dict     # rule -> the URLs its jobs download from (checked before a run with such jobs starts)
+    conda_envs_needed: object  # () -> the environment files of the conda environments a run uses, when bit sets them
+                               # all up itself (--setup-envs-only), or None
 
 
 def load_workflow(name):
@@ -108,6 +110,7 @@ def load_workflow(name):
         ref_dbs_in_output_dir=getattr(module, "REF_DBS_IN_OUTPUT_DIR", False),
         runs_gtdbtk=getattr(module, "runs_gtdbtk", None),
         downloads_from=dict(getattr(module, "DOWNLOADS_FROM", {})),
+        conda_envs_needed=getattr(module, "conda_envs_needed", None),
     )
 
 
@@ -340,6 +343,22 @@ def check_steps_can_run(report, memory_mb, memory_given):
                   "(listed under 'Run Parameters' in the detailed help, -H).")
 
 
+def _set_up_envs_only(workflow, args):
+    """ --setup-envs-only: the conda environments a run would use, set up by bit at their known paths """
+    from bit.modules.snakemake import platform_env_file, set_up_known_envs
+    conda_prefix = os.path.abspath(args.conda_prefix) if args.conda_prefix else None
+    envs = []
+    for env_file in workflow.conda_envs_needed():
+        env_file = platform_env_file(env_file)
+        name = KNOWN_PATH_ENVS[env_file]
+        envs.append((name, str(Path(get_package_path("smk")) / "envs" / env_file), known_env_path(name, conda_prefix)))
+    set_up_known_envs(envs)
+    report_message("CONDA ENVIRONMENTS SET UP!" if len(envs) > 1 else "CONDA ENVIRONMENT SET UP!", color="green")
+    for name, _, path in envs:
+        print(f"    {name}: {color_text(path, 'green')}")
+    print()
+
+
 def run_workflow(workflow, settings, args, command):
     """
     The run directory is the output directory: the full config is written in its run-info/ subdirectory as
@@ -352,6 +371,10 @@ def run_workflow(workflow, settings, args, command):
         _fail(f"No Snakefile was found in the workflow directory: {workflow_dir}")
 
     output_dir = Path(args.output_dir).resolve()
+
+    if getattr(args, "setup_envs_only", False):
+        _set_up_envs_only(workflow, args)
+        return
 
     # the reference databases: where they are (recorded in the run's config file), and which this run needs
     ref_dbs, ref_root, refs_in_output_dir = [], None, False

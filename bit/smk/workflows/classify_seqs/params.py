@@ -21,6 +21,11 @@ EXAMPLE = "bit classify-seqs -f assembly-1.fasta assembly-2.fasta"
 DB_SETUP_SETTINGS = ()
 
 
+def conda_envs_needed():
+    """ the conda environments (their files under envs/) a run uses, all set up by bit itself (--setup-envs-only) """
+    return ["classify-seqs.yaml"]
+
+
 def ref_dbs_needed(settings):
     """ the reference databases (bit.modules.ref_dbs) a run uses """
     return ["tax-db"]

@@ -105,6 +105,15 @@ def add_workflow_parser(subparsers, name, show_fine=False, **parser_kwargs):
         )
     else:
         parser.set_defaults(setup_dbs_only=False)
+    if workflow.conda_envs_needed:
+        general.add_argument(
+            "--setup-envs-only",
+            help="Only set up the conda environments this run would use (e.g. ahead of a run on a machine without "
+                 "internet access)" if show_fine else argparse.SUPPRESS,
+            action="store_true",
+        )
+    else:
+        parser.set_defaults(setup_envs_only=False)
     add_help(general, detailed="Show the detailed help, including every setting of the workflow")
     add_version_arg(general)
 
@@ -312,7 +321,8 @@ def run_parsed(name, args, parser, argv):
 
     cli_values = {p.name: getattr(args, p.name) for p in workflow.params if getattr(args, p.name) is not None}
     settings = resolve_settings(workflow.params, cli_values, config_file,
-                                only_require=workflow.db_setup_settings if args.setup_dbs_only else None)
+                                only_require=workflow.db_setup_settings if args.setup_dbs_only else
+                                () if args.setup_envs_only else None)
 
     if args.get_workflow is not None:
         dest = get_workflow(workflow, settings, args.get_workflow, command)

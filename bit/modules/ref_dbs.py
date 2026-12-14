@@ -263,10 +263,10 @@ def setup(name, root, force=False, quiet=False, check_internet=True):
         return
 
     if name == "gtdbtk-db" and not GTDBTK_RUNS_HERE:
-        if force and db_dir.exists():
-            shutil.rmtree(db_dir)
-        wprint(color_text("GTDB-Tk only runs on Linux, so its reference isn't set up on this macOS machine.", "yellow"))
-        return
+        # (the workflows never ask for it here; asked for directly, it's set up for use on another machine)
+        print()
+        wprint(color_text("GTDB-Tk doesn't run on macOS, so this is being set up for use on a Linux machine: once it's "
+                          "done, copy the whole directory to the reference-database directory there.", "yellow"))
 
     if check_internet:
         from bit.modules.connectivity import require_internet

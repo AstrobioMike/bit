@@ -365,7 +365,7 @@ rule combine_gene_annots_tax_and_coverage:
 
 rule get_cov_and_det:
     conda:
-        env("magrec.yaml")
+        env("qc.yaml")
     input:
         bam = mapping_dir + "{ID}.bam",
         nt = genes_dir + "{ID}-genes.fasta"

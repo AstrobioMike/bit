@@ -20,6 +20,13 @@ OUTPUTS_NOTE = "The MAGs and their tables are in the 'MAGs/' subdirectory, the b
 DB_SETUP_SETTINGS = ()
 
 
+def conda_envs_needed():
+    """ the conda environments (their files under envs/) a run uses on this system, all set up by bit itself
+    (--setup-envs-only): bit-classify-seqs too where GTDB-Tk doesn't run, for the MAGs' taxonomy """
+    from bit.modules.ref_dbs import GTDBTK_RUNS_HERE
+    return ["magrec.yaml"] + ([] if GTDBTK_RUNS_HERE else ["classify-seqs.yaml"])
+
+
 def ref_dbs_needed(settings):
     """ the reference databases (bit.modules.ref_dbs) a run uses """
     return binning_ref_dbs()
@@ -48,6 +55,7 @@ SHARED_FILES = (
     "scripts/drep-clusters.py",
     "envs/classify-seqs.yaml",
     "envs/magrec.yaml",
+    "envs/magrec-osx.yaml",
 )
 
 

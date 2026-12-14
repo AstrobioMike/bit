@@ -36,6 +36,7 @@ SHARED_FILES = (
     "envs/classify-seqs.yaml",
     "envs/eukcc.yaml",
     "envs/magrec.yaml",
+    "envs/magrec-osx.yaml",
 )
 
 REQ = "Required Parameters"

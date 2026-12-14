@@ -828,3 +828,64 @@ def test_the_manual_install_note_says_what_the_environment_needs_beyond_its_file
     from bit.modules.connectivity import known_path_envs_note
     text = " ".join(" ".join(known_path_envs_note([("bit-magrec", env_file("magrec.yaml"), "/p/bit-magrec")])).split())
     assert "install it with CHECKM_DATA_DIR set to a directory holding an empty file at genome_tree/genome_tree.derep.txt" in text
+
+
+def test_the_magrec_environment_has_a_macos_version_without_gtdbtk(monkeypatch):
+    import yaml # type: ignore
+    linux, macos = (yaml.safe_load(open(env_file(f))) for f in ("magrec.yaml", "magrec-osx.yaml"))
+    assert [d for d in linux["dependencies"] if not str(d).startswith("gtdbtk")] == macos["dependencies"]
+    assert any(str(d).startswith("gtdbtk") for d in linux["dependencies"])
+    assert smk.KNOWN_PATH_ENVS["magrec.yaml"] == smk.KNOWN_PATH_ENVS["magrec-osx.yaml"] == "bit-magrec"
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert smk.platform_env_file("magrec.yaml") == "magrec-osx.yaml"
+    assert smk.platform_env_file("classify-seqs.yaml") == "classify-seqs.yaml"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert smk.platform_env_file("magrec.yaml") == "magrec.yaml"
+
+
+def test_setup_envs_only_sets_up_a_workflows_environments_without_its_inputs(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("CONDA_PREFIX", str(tmp_path / "bit"))
+    set_up = MagicMock(return_value=[])
+    monkeypatch.setattr(smk, "set_up_known_envs", set_up)
+    with patch("bit.modules.workflows.run_snakemake") as snakemake:
+        run_cli(monkeypatch, "magrec", "--setup-envs-only")      # (no -a, -r or -d needed)
+    snakemake.assert_not_called()
+    envs = set_up.call_args[0][0]
+    from bit.modules.ref_dbs import GTDBTK_RUNS_HERE
+    names = ["bit-magrec"] + ([] if GTDBTK_RUNS_HERE else ["bit-classify-seqs"])
+    assert [name for name, _, _ in envs] == names
+    assert envs[0][2] == f"{tmp_path / 'bit'}/envs/bit-magrec" and Path(envs[0][1]).is_file()
+    assert "CONDA ENVIRONMENT" in said(capsys)
+
+    set_up.reset_mock()
+    run_cli(monkeypatch, "classify-seqs", "--setup-envs-only")
+    assert [name for name, _, _ in set_up.call_args[0][0]] == ["bit-classify-seqs"]
+
+
+def test_set_up_known_envs_offline_tries_without_the_channels_then_says_how(monkeypatch, tmp_path, capsys):
+    yaml_path = env_file("classify-seqs.yaml")
+    envs = [("bit-classify-seqs", yaml_path, str(tmp_path / "bit-classify-seqs"))]
+    monkeypatch.setattr(smk, "_conda_channel_settings", lambda: (smk.CONDA_CHANNEL_ALIAS, {}))
+    answering(monkeypatch, nothing=True)
+    without = MagicMock(return_value={})
+    monkeypatch.setattr(smk, "create_known_envs_without_channels", without)
+    assert smk.set_up_known_envs(envs) == envs              # created without the channels
+    without.return_value = {"bit-classify-seqs": ["PackagesNotFoundError: diamond=2.2"]}
+    with pytest.raises(SystemExit):
+        smk.set_up_known_envs(envs)
+    out = said(capsys)
+    assert "conda said: PackagesNotFoundError: diamond=2.2" in out and f"install at: {tmp_path / 'bit-classify-seqs'}" in out
+    # already there: nothing to do
+    (tmp_path / "bit-classify-seqs").mkdir()
+    without.reset_mock()
+    assert smk.set_up_known_envs(envs) == [] and not without.called
+
+
+def test_assemble_setup_envs_only(monkeypatch, tmp_path, capsys):
+    from bit.cli import assemble as assemble_cli
+    monkeypatch.setenv("CONDA_PREFIX", str(tmp_path))
+    (tmp_path / "envs" / "bit-assemble").mkdir(parents=True)
+    monkeypatch.setattr(sys, "argv", ["bit assemble", "--setup-envs-only"])     # (no reads needed)
+    with pytest.raises(SystemExit) as e:
+        assemble_cli.main()
+    assert e.value.code == 0 and "CONDA ENVIRONMENT SET UP!" in said(capsys)

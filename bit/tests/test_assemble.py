@@ -42,8 +42,9 @@ def test_assemble(tmp_path):
 @patch("bit.modules.snakemake.run")
 @patch("bit.modules.assemble.get_package_path")
 @patch("bit.modules.assemble.sys.platform", "linux")
-def test_check_conda_env_creation_logic(mock_pkg_path, mock_run, mock_exists):
+def test_check_conda_env_creation_logic(mock_pkg_path, mock_run, mock_exists, monkeypatch, tmp_path):
 
+    monkeypatch.setenv("CONDA_PREFIX", str(tmp_path))     # (where no bit-assemble is)
     config = RunConfig()
 
     # when the environment does NOT exist
@@ -75,8 +76,9 @@ def test_check_conda_env_creation_logic(mock_pkg_path, mock_run, mock_exists):
 @patch("bit.modules.snakemake.run")
 @patch("bit.modules.assemble.sys.platform", "linux")
 @patch("bit.modules.snakemake._conda_channel_settings", lambda: ("https://conda.anaconda.org", {}))   # (not asked of conda)
-def test_check_conda_env_creation_failure(mock_run, mock_exists):
+def test_check_conda_env_creation_failure(mock_run, mock_exists, monkeypatch, tmp_path):
 
+    monkeypatch.setenv("CONDA_PREFIX", str(tmp_path))     # (where no bit-assemble is)
     config = RunConfig()
 
     # when the conda env does NOT exist
