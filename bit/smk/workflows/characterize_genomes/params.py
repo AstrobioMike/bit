@@ -33,11 +33,9 @@ SHARED_FILES = (
     "rules/ref-dbs.smk",
     "rules/classify-seqs.smk",
     "rules/genome-tax.smk",
-    "envs/bit.yaml",
-    "envs/checkm2.yaml",
     "envs/classify-seqs.yaml",
     "envs/eukcc.yaml",
-    "envs/gtdb-tk.yaml",
+    "envs/magrec.yaml",
 )
 
 REQ = "Required Parameters"

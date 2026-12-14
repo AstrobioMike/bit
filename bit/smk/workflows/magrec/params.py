@@ -46,13 +46,8 @@ SHARED_FILES = (
     "rules/genome-quality.smk",
     "rules/genome-tax.smk",
     "scripts/drep-clusters.py",
-    "envs/bit.yaml",
-    "envs/checkm2.yaml",
     "envs/classify-seqs.yaml",
-    "envs/drep.yaml",
-    "envs/gtdb-tk.yaml",
-    "envs/mapping.yaml",
-    "envs/metabat.yaml",
+    "envs/magrec.yaml",
 )
 
 

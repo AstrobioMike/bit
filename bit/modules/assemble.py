@@ -106,11 +106,16 @@ def check_conda_env(config):
                   f"\n      {conda_env_path}\n")
             config.conda_env = conda_env_path
             return config
-        # creating the environment downloads its programs from the conda channels
-        from bit.modules.connectivity import require_internet, known_path_env_note
-        require_internet(conda_env_urls([yaml_path]), what=None,
-                         env_note=known_path_env_note(conda_env, yaml_path, conda_env_path))
-        create_known_env(conda_env, yaml_path, conda_env_path)
+        # creating the environment downloads its programs from the conda channels; where they can't be reached, it's
+        # tried without them, from whatever conda's configuration here can find (e.g. a local channel)
+        from bit.modules.connectivity import require_internet, known_path_env_note, sites_answer
+        if sites_answer(conda_env_urls([yaml_path])):
+            create_known_env(conda_env, yaml_path, conda_env_path)
+        else:
+            failed = create_known_env(conda_env, yaml_path, conda_env_path, without_channels=True)
+            if failed:
+                require_internet(conda_env_urls([yaml_path]), what=None,
+                                 env_note=known_path_env_note(conda_env, yaml_path, conda_env_path, {conda_env: failed}))
 
     config.conda_env = conda_env_path   # the path, so activation works wherever the bit environment lives
     return config

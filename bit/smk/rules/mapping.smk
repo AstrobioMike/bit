@@ -30,7 +30,7 @@ if given_bams:
         # a BAM file given: its reference names get the assembly's name in front (as the run's copy of the assembly
         # has them), it's sorted if it isn't already, and its reads are counted the way bowtie2's summary has them
         conda:
-            env("mapping.yaml")
+            env("magrec.yaml")
         input:
             bam = lambda wildcards: given_bams[wildcards.ID],
             assembly = lambda wildcards: asm_path(asm_of(wildcards.ID))
@@ -93,7 +93,7 @@ elif long_reads:
     rule mapping:
         # long reads, with minimap2 (no index step needed)
         conda:
-            env("mapping.yaml")
+            env("magrec.yaml")
         input:
             assembly = lambda wildcards: asm_path(asm_of(wildcards.ID)),
             reads = lambda wildcards: reads_of(wildcards.ID)
@@ -143,7 +143,7 @@ else:
 
     rule index_assembly:
         conda:
-            env("mapping.yaml")
+            env("magrec.yaml")
         input:
             lambda wildcards: asm_path(wildcards.asm)
         output:
@@ -171,7 +171,7 @@ else:
 
     rule mapping:
         conda:
-            env("mapping.yaml")
+            env("magrec.yaml")
         input:
             index = lambda wildcards: mapping_dir + asm_of(wildcards.ID) + "-index",
             assembly = lambda wildcards: asm_path(asm_of(wildcards.ID)),

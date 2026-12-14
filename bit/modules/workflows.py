@@ -446,14 +446,22 @@ def run_workflow(workflow, settings, args, command):
     if workflow.downloads_from and not runs_on_cluster(args.snakemake_args):
         to_do = planned_jobs_memory(planned) or {}
         step_urls = [url for rule, rule_urls in workflow.downloads_from.items() if rule in to_do for url in rule_urls]
+    # where the conda channels can't be reached, those bit sets up itself are tried first without them, from whatever
+    # conda's configuration here can find (e.g. a local channel)
+    known_envs_failed = {}
+    if known_envs_to_create and not args.dry_run:
+        from bit.modules.connectivity import sites_answer
+        if not sites_answer(conda_env_urls([env for _, env, _ in known_envs_to_create])):
+            from bit.modules.snakemake import create_known_envs_without_channels
+            known_envs_failed = create_known_envs_without_channels(known_envs_to_create)
+            known_envs_to_create = [e for e in known_envs_to_create if e[0] in known_envs_failed]
     urls = (download_urls(missing_dbs) if missing_dbs else []) + \
            conda_env_urls(envs_to_create + [env for _, env, _ in known_envs_to_create]) + step_urls
     if urls and not args.dry_run:
         env_note = []
         if known_envs_to_create:
-            from bit.modules.connectivity import known_path_env_note
-            for name, env, path in known_envs_to_create:
-                env_note += known_path_env_note(name, env, path)
+            from bit.modules.connectivity import known_path_envs_note
+            env_note += known_path_envs_note(known_envs_to_create, known_envs_failed)
         if envs_to_create:
             from bit.modules.connectivity import shared_conda_prefix_note
             env_note += shared_conda_prefix_note(

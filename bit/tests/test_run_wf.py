@@ -176,7 +176,7 @@ def test_get_workflow_writes_a_complete_copy(monkeypatch, tmp_path, reads_dir, c
         run_cli(monkeypatch, *given, "-t", "2", "--get-workflow", str(dest))
     assert e.value.code == 0
 
-    for rel in ("Snakefile", "config.yaml", "rules/common.smk", "envs/checkm2.yaml"):
+    for rel in ("Snakefile", "config.yaml", "rules/common.smk", "envs/magrec.yaml"):
         assert (dest / rel).is_file()
     assert yaml.safe_load((dest / "config.yaml").read_text())["threads"] == 2
 

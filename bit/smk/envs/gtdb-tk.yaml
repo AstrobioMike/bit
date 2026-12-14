@@ -1,7 +1,0 @@
-name: gtdb-tk
-channels:
-    - conda-forge
-    - bioconda
-    - nodefaults
-dependencies:
-    - gtdbtk=2.8.0

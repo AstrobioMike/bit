@@ -35,7 +35,7 @@ for _run in checkm2_runs:
         name:
             _run["name"]
         conda:
-            env("checkm2.yaml")
+            env("magrec.yaml")
         input:
             needs = _run["needs"]
         params:
@@ -88,7 +88,7 @@ for _run in (gtdbtk_runs if GTDBTK_RUNS_HERE else []):
         name:
             _run["name"]
         conda:
-            env("gtdb-tk.yaml")
+            env("magrec.yaml")
         input:
             needs = _run["needs"]
         params:

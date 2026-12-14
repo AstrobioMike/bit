@@ -91,6 +91,21 @@ def check_sites(urls, timeout=TIMEOUT):
         return dict(zip(sites, pool.map(lambda s: probe(s, timeout), sites)))
 
 
+def sites_answer(urls):
+    """ whether the sites of the given URLs all answer (one that doesn't is given longer on a second try, as in
+    require_internet, when the internet itself is reachable) """
+
+    needed = list(dict.fromkeys(site(url) for url in urls))
+    if not needed:
+        return True
+    answers = check_sites(needed + list(GENERAL_SITES))
+    down = [s for s in needed if not answers[s]]
+    if down and any(answers.values()):
+        answers.update(check_sites(down, SLOW_TIMEOUT))
+        down = [s for s in needed if not answers[s]]
+    return not down
+
+
 def _listed(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
@@ -167,13 +182,46 @@ def note_for_a_dry_run(urls):
         print(f"    The run would need the internet, to download from: {_listed(names)}")
 
 
-def known_path_env_note(env_name, yaml_path, env_path):
+def known_path_env_note(env_name, yaml_path, env_path, failed=None):
     """ for a conda environment bit creates itself at a known path (e.g. bit assemble's): where it would need to go """
 
-    return [
-        f"    The conda environment this needs ({env_name}) isn't set up yet. If you can get it there yourself, you could",
-        f"    use or match its yaml ({yaml_path}) and install it here: {env_path}",
-    ]
+    return known_path_envs_note([(env_name, yaml_path, env_path)], failed)
+
+
+def known_path_envs_note(envs, failed=None):
+    """
+    For the conda environments bit creates itself at known paths, [(name, environment file, path)], when they can't
+    be created here: what conda said when creating them without the channels was tried ({name: its last lines}), and
+    where each would need to go to be installed by hand.
+    """
+
+    from bit.modules.snakemake import KNOWN_ENV_INSTALL_NOTES
+    import os
+    failed = failed or {}
+    one = len(envs) == 1
+    lines = []
+    if failed:
+        lines.append("    Creating it from what the conda configuration here can find without the channels didn't work "
+                     "either; conda said:" if one else
+                     "    Creating these from what the conda configuration here can find without the channels didn't "
+                     "work either; conda said:")
+        for name, why in failed.items():
+            if not one:
+                lines.append(f"      {name}:")
+            lines += [f"        {line}" for line in why]
+        lines.append("")
+    if one:
+        lines += ["    The conda environment this needs isn't set up yet, and bit can't create it without access to the conda",
+                  "    channels. If you can install it yourself, use or match its yaml and install it at the path given:"]
+    else:
+        lines += ["    The conda environments this needs aren't set up yet, and bit can't create them without access to the conda",
+                  "    channels. If you can install them yourself, use or match each one's yaml and install it at the path given:"]
+    for name, yaml_path, env_path in envs:
+        lines += [f"      {name}", f"        yaml: {yaml_path}", f"        install at: {env_path}"]
+        note = KNOWN_ENV_INSTALL_NOTES.get(os.path.basename(str(yaml_path)))
+        if note:
+            lines += [f"        (install it {note})"]
+    return lines
 
 
 def shared_conda_prefix_note(env_names, create_only_hint=None):

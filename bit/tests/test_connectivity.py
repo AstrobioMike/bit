@@ -4,13 +4,14 @@ made. The network is replaced throughout: `probe` (whether one site answers) is 
 probe itself, which ask a server started here.
 """
 
+import os
 import sys
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest # type: ignore
 
@@ -431,10 +432,11 @@ def test_a_first_run_checks_the_conda_channels(setup, snakemake, conda_defaults,
     assert "You can try again later, or run this from a machine or network that can access the site(s)." in out
     assert "reference database" not in out            # none is missing
     # bit sets up classify-seqs' environment itself under a known name, so it says where one installed by hand would go
-    assert ("The conda environment this needs (bit-classify-seqs) isn't set up yet. If you can get it there yourself, "
-            f"you could use or match its yaml ({env_file('classify-seqs.yaml')}) and install it here: "
-            f"{smk.known_env_path('bit-classify-seqs')}") in out
-    assert "The conda environments this needs" not in out    # no environment of snakemake's own is missing
+    assert ("The conda environment this needs isn't set up yet, and bit can't create it without access to the conda "
+            "channels. If you can install it yourself, use or match its yaml and install it at the path given: "
+            f"bit-classify-seqs yaml: {env_file('classify-seqs.yaml')} "
+            f"install at: {smk.known_env_path('bit-classify-seqs')}") in out
+    assert "If this machine shares its" not in out    # no environment of snakemake's own is missing
     assert "--conda-create-envs-only" not in out      # classify-seqs takes no snakemake pass-through
     assert "https://conda.anaconda.org" in asked
     snakemake.assert_not_called()
@@ -474,18 +476,41 @@ def test_assemble_says_how_to_bring_its_environment_from_another_machine(monkeyp
     monkeypatch.setenv("CONDA_PREFIX", str(tmp_path / "conda"))
     monkeypatch.setattr(smk, "_conda_channel_settings", lambda: (smk.CONDA_CHANNEL_ALIAS, {}))
     created = []
-    monkeypatch.setattr(smk, "run", lambda cmd, *a, **k: created.append(cmd))
+    conda_works = [False]
+
+    def conda(cmd, *a, **k):
+        # (what was given: the environment file without its channels, and CheckM's data dir looking set up)
+        env_file = cmd[cmd.index("--file") + 1]
+        created.append((cmd, open(env_file).read(), os.path.isfile(os.path.join(
+            k["env"]["CHECKM_DATA_DIR"], "genome_tree", "genome_tree.derep.txt"))))
+        if conda_works[0]:
+            return SimpleNamespace(returncode=0, stdout="")
+        os.makedirs(cmd[cmd.index("-p") + 1], exist_ok=True)    # (something left part of the way)
+        return SimpleNamespace(returncode=1, stdout="Elapsed: -\nPackagesNotFoundError: megahit=1.2.9\n")
+    monkeypatch.setattr(smk, "run", conda)
     answering(monkeypatch, nothing=True)
+    env_path = f"{tmp_path / 'conda'}/envs/bit-assemble"
+
+    # offline: tried without the channels first, and when that doesn't work either, what conda said and the way by hand
     with pytest.raises(SystemExit):
         assemble.check_conda_env(SimpleNamespace(dry_run=False))
     out = said(capsys)
-    env_path = f"{tmp_path / 'conda'}/envs/bit-assemble"
+    assert "The conda channels can't be reached, so bit-assemble is being created from what the conda configuration" in out
+    assert len(created) == 1 and "channels" not in created[0][1] and "dependencies" in created[0][1] and created[0][2]
+    assert not os.path.exists(env_path)                 # (what the failed attempt left is removed)
     assert NO_CONNECTION in out
-    assert ("The conda environment this needs (bit-assemble) isn't set up yet. If you can get it there yourself, "
-            "you could use or match its yaml (") in out
+    assert ("Creating it from what the conda configuration here can find without the channels didn't work either; "
+            "conda said: PackagesNotFoundError: megahit=1.2.9") in out and "Elapsed" not in out
+    assert "The conda environment this needs isn't set up yet, and bit can't create it without access to the conda" in out
     # (the yaml is assemble.yaml, or assemble-osx-64.yaml on macOS)
-    assert f".yaml) and install it here: {env_path}" in out
-    assert created == []                                # conda env create never ran
+    assert "bit-assemble yaml: " in out and f"install at: {env_path}" in out
+
+    # where it does work (e.g. a local channel in conda's configuration), the run goes on
+    conda_works[0] = True
+    created.clear()
+    assemble.check_conda_env(SimpleNamespace(dry_run=False))
+    assert len(created) == 1 and NO_CONNECTION not in said(capsys)
+    created.clear()
 
     # with the environment there, nothing is asked
     (tmp_path / "conda" / "envs" / "bit-assemble").mkdir(parents=True)
@@ -556,15 +581,30 @@ def test_environments_bit_sets_up_itself_are_created_at_their_known_path(setup, 
     given = ("classify-seqs", "-f", str(genomes_dir), "-d", str(tmp_path / "dbs"), "-o", str(tmp_path / "out"))
     known_path = f"{tmp_path / 'bit'}/envs/bit-classify-seqs"
 
-    # offline, with one environment bit sets up itself and one snakemake does: each said, nothing created
+    # offline, with one environment bit sets up itself and one snakemake does: bit's own is tried without the channels,
+    # and when that doesn't work, each is said; nothing is created with the channels
     answering(monkeypatch, nothing=True)
+    without = MagicMock(return_value={"bit-classify-seqs": ["PackagesNotFoundError: diamond=2.2"]})
+    monkeypatch.setattr(smk, "create_known_envs_without_channels", without)
     with planned(env_file("classify-seqs.yaml"), env_file("qc.yaml")), pytest.raises(SystemExit):
         run_cli(monkeypatch, *given)
     out = said(capsys)
-    assert f"install it here: {known_path}" in out
+    without.assert_called_once_with([("bit-classify-seqs", env_file("classify-seqs.yaml"), known_path)])
+    assert "didn't work either; conda said: PackagesNotFoundError: diamond=2.2" in out
+    assert f"install at: {known_path}" in out
     assert "The conda environments this needs (qc) aren't set up yet." in out
     create.assert_not_called()
     snakemake.assert_not_called()
+
+    # offline, where bit's own can be created without the channels and it's the only one needed: the run goes on
+    without.return_value = {}
+    without.reset_mock()
+    with planned(env_file("classify-seqs.yaml")):
+        run_cli(monkeypatch, *given)
+    without.assert_called_once()
+    assert NO_CONNECTION not in said(capsys)
+    snakemake.assert_called_once()
+    snakemake.reset_mock()
 
     # online: bit creates its own one at the known path before snakemake starts (and leaves the other to snakemake)
     answering(monkeypatch)
@@ -764,3 +804,27 @@ def test_assemble_dry_run_installs_nothing_and_says_it_would(monkeypatch, tmp_pa
     assert env_path in out and "downloading from" not in out
     assert created == [] and asked == []                # nothing installed, nothing asked
     assert config.conda_env == env_path
+
+
+def test_several_known_path_environments_are_listed_together():
+    from bit.modules.connectivity import known_path_envs_note
+    text = "\n".join(known_path_envs_note([("bit-magrec", "/e/magrec.yaml", "/p/bit-magrec"),
+                                           ("bit-classify-seqs", "/e/classify-seqs.yaml", "/p/bit-classify-seqs")]))
+    assert "The conda environments this needs aren't set up yet, and bit can't create them without access" in text
+    assert "      bit-magrec\n        yaml: /e/magrec.yaml\n        install at: /p/bit-magrec" in text
+    assert "      bit-classify-seqs\n" in text
+
+
+def test_an_environment_file_without_its_channels_keeps_the_rest(tmp_path):
+    out = tmp_path / "magrec.yaml"
+    smk.env_file_without_channels(env_file("magrec.yaml"), out)
+    import yaml # type: ignore
+    original, copy = (yaml.safe_load(open(p)) for p in (env_file("magrec.yaml"), out))
+    assert "channels" in original and "channels" not in copy
+    assert copy["dependencies"] == original["dependencies"] and copy["name"] == original["name"]
+
+
+def test_the_manual_install_note_says_what_the_environment_needs_beyond_its_file():
+    from bit.modules.connectivity import known_path_envs_note
+    text = " ".join(" ".join(known_path_envs_note([("bit-magrec", env_file("magrec.yaml"), "/p/bit-magrec")])).split())
+    assert "install it with CHECKM_DATA_DIR set to a directory holding an empty file at genome_tree/genome_tree.derep.txt" in text

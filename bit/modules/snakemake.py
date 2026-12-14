@@ -32,6 +32,7 @@ def default_conda_prefix():
 # file's rules use the named environment once it's there: env() in smk/rules/common.smk); {environment file: name}
 KNOWN_PATH_ENVS = {
     "classify-seqs.yaml": "bit-classify-seqs",
+    "magrec.yaml": "bit-magrec",
 }
 
 
@@ -40,22 +41,90 @@ def known_env_path(env_name, conda_prefix=None):
     return os.path.join(str(conda_prefix or default_conda_prefix()), env_name)
 
 
-def create_known_env(env_name, yaml_path, env_path):
-    """ creates a conda environment bit sets up itself (e.g. bit-assemble, bit-classify-seqs) at its known path """
+# what installing an environment by hand needs beyond its environment file, {environment file: note}
+KNOWN_ENV_INSTALL_NOTES = {
+    "magrec.yaml": "with CHECKM_DATA_DIR set to a directory holding an empty file at genome_tree/genome_tree.derep.txt; "
+                   "otherwise installing CheckM (v1, which dRep depends on) tries to download its 1.4 GB of data, which "
+                   "isn't used (dRep is given checkm2's estimates)",
+}
 
+
+def _checkm_data_stub(work_dir):
+    """
+    A directory that passes for CheckM (v1)'s data (its genome_tree/genome_tree.derep.txt), so installing the
+    checkm-genome package (a dRep dependency) doesn't download the 1.4 GB of data it would otherwise fetch while being
+    installed (and fail without internet access); dRep only runs CheckM when it isn't given genome quality, and the
+    workflows give it checkm2's
+    """
+    stub = os.path.join(work_dir, "checkm-data-not-used")
+    os.makedirs(os.path.join(stub, "genome_tree"), exist_ok=True)
+    open(os.path.join(stub, "genome_tree", "genome_tree.derep.txt"), "a").close()
+    return stub
+
+
+def env_file_without_channels(yaml_path, out_path):
+    """ a copy of a conda environment file without its channels, so conda takes the packages from wherever its own
+    configuration says (e.g. a local channel or mirror where the usual ones can't be reached) """
+    import yaml # type: ignore
+    with open(yaml_path) as f:
+        env = yaml.safe_load(f) or {}
+    env.pop("channels", None)
+    with open(out_path, "w") as f:
+        yaml.safe_dump(env, f, sort_keys=False)
+
+
+def create_known_env(env_name, yaml_path, env_path, without_channels=False):
+    """
+    Creates a conda environment bit sets up itself (e.g. bit-assemble, bit-classify-seqs) at its known path. With
+    without_channels (where the channels can't be reached), it's created from its environment file without them,
+    from whatever conda's configuration here can find; that returns None when it worked, or else conda's last lines,
+    with anything it left removed (rather than stopping, as a failure with the channels does).
+    """
+
+    import tempfile
     from bit.modules.general import report_message
 
-    try:
-        report_message(f"Creating conda environment {env_name} at {env_path}...")
-        print("")
-        run(["conda", "env", "create", "--file", str(yaml_path), "-p", str(env_path)], check=True)
-        report_message("Conda environment created successfully!\nMoving on :)\n", "green")
-        print("")
-    except Exception as e:
-        report_message(f"Failed to create conda environment {env_name} at {env_path}.", "red")
-        report_message("Please check the error below:")
-        print("\n" + str(e) + "\n")
-        exit(1)
+    with tempfile.TemporaryDirectory() as work_dir:
+        env_vars = {**os.environ, "CHECKM_DATA_DIR": _checkm_data_stub(work_dir)}
+        cmd = ["conda", "env", "create", "--file", str(yaml_path), "-p", str(env_path)]
+
+        if without_channels:
+            env_file = os.path.join(work_dir, os.path.basename(str(yaml_path)))
+            env_file_without_channels(yaml_path, env_file)
+            cmd[cmd.index("--file") + 1] = env_file
+            report_message(f"The conda channels can't be reached, so {env_name} is being created from what the conda "
+                           f"configuration here can find without them, at {env_path}...", initial_indent="    ",
+                           subsequent_indent="    ")
+            print("")
+            done = run(cmd, env=env_vars, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if done.returncode == 0:
+                report_message("Conda environment created successfully!\nMoving on :)\n", "green")
+                print("")
+                return None
+            if os.path.isdir(env_path):
+                import shutil
+                shutil.rmtree(env_path, ignore_errors=True)
+            lines = [line for line in (done.stdout or "").splitlines() if line.strip() and not line.startswith("Elapsed:")]
+            return lines[-6:] or [f"conda exited with code {done.returncode}"]
+
+        try:
+            report_message(f"Creating conda environment {env_name} at {env_path}...")
+            print("")
+            run(cmd, env=env_vars, check=True)
+            report_message("Conda environment created successfully!\nMoving on :)\n", "green")
+            print("")
+        except Exception as e:
+            report_message(f"Failed to create conda environment {env_name} at {env_path}.", "red")
+            report_message("Please check the error below:")
+            print("\n" + str(e) + "\n")
+            exit(1)
+
+
+def create_known_envs_without_channels(envs):
+    """ create_known_env(..., without_channels=True) for each of [(name, environment file, path)]: {name: conda's last
+    lines} of those that couldn't be created """
+    return {name: why for name, env_file, path in envs
+            if (why := create_known_env(name, env_file, path, without_channels=True))}
 
 
 def build_snakemake_cmd(snakefile, directory, cores, config_pairs=None, use_conda=False,

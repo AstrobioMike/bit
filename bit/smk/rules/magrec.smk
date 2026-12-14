@@ -62,7 +62,7 @@ rule generate_MAGs_overview_table:
 # per sample are tabulated
 rule dereplicate_MAGs:
     conda:
-        env("drep.yaml")
+        env("magrec.yaml")
     input:
         checkm_results = MAGs_dir + prefix + "MAGs-checkm-out.tsv"
     params:
@@ -127,7 +127,7 @@ if long_reads:
     rule map_to_dereplicated_MAGs:
         # long reads, with minimap2 (no index step needed); the summary is written in bowtie2's form
         conda:
-            env("mapping.yaml")
+            env("magrec.yaml")
         input:
             fasta = mapping_dir + "dereplicated-MAGs.fasta",
             reads = lambda wildcards: reads_of(wildcards.ID)
@@ -165,7 +165,7 @@ else:
 
     rule index_dereplicated_MAGs:
         conda:
-            env("mapping.yaml")
+            env("magrec.yaml")
         input:
             mapping_dir + "dereplicated-MAGs.fasta"
         params:
@@ -194,7 +194,7 @@ else:
 
     rule map_to_dereplicated_MAGs:
         conda:
-            env("mapping.yaml")
+            env("magrec.yaml")
         input:
             index = mapping_dir + "dereplicated-MAGs-index",
             reads = lambda wildcards: reads_of(wildcards.ID)
@@ -225,7 +225,7 @@ else:
 
 
 rule dereplicated_MAG_cov_stats:
-    # (run with the bit running the workflow: --min-read-pid is newer than the bit in envs/bit.yaml)
+    # (run with the bit running the workflow)
     input:
         bam = mapping_dir + "{ID}-to-dereplicated-MAGs.bam",
         MAGs_list = mapping_dir + "dereplicated-MAGs-list.txt"
@@ -263,8 +263,7 @@ rule make_MAG_by_sample_tables:
 
 
 rule summarize_MAG_assemblies:
-    conda:
-        env("bit.yaml")
+    # (run with the bit running the workflow)
     input:
         trigger = MAGs_dir + prefix + "MAGs-checkm-out.tsv"
     params:
@@ -375,8 +374,7 @@ rule generate_bins_overview_table:
 
 
 rule summarize_bin_assemblies:
-    conda:
-        env("bit.yaml")
+    # (run with the bit running the workflow)
     input:
         trigger = binning_done
     params:
@@ -403,7 +401,7 @@ rule summarize_bin_assemblies:
 # each assembly is binned with the coverage of every sample mapped to it (one sample, or all of them for a co-assembly)
 rule metabat_binning:
     conda:
-        env("metabat.yaml")
+        env("magrec.yaml")
     input:
         assembly = lambda wildcards: asm_path(wildcards.asm),
         bams = lambda wildcards: [mapping_dir + ID + ".bam" for ID in sample_ID_list if asm_of(ID) == wildcards.asm]

@@ -43,16 +43,11 @@ SHARED_FILES = (
     "rules/classify-seqs.smk",
     "scripts/multiqc.config",
     "scripts/drep-clusters.py",
-    "envs/bit.yaml",
-    "envs/checkm2.yaml",
     "envs/classify-seqs.yaml",
-    "envs/drep.yaml",
-    "envs/gtdb-tk.yaml",
     "envs/keggdecoder.yaml",
     "envs/kofamscan.yaml",
-    "envs/mapping.yaml",
+    "envs/magrec.yaml",
     "envs/megahit.yaml",
-    "envs/metabat.yaml",
     "envs/qc.yaml",
 )
 

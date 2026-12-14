@@ -63,8 +63,7 @@ onsuccess:
 
 
 rule gen_summary_stats:
-    conda:
-        env("bit.yaml")
+    # (run with the bit running the workflow)
     input:
         expand(genomes_dir + "{genome_ID}" + extension, genome_ID = genome_IDs)
     output:

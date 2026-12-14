@@ -144,8 +144,7 @@ rule copy_assembly:
 
 
 rule summarize_assemblies:
-    conda:
-        env("bit.yaml")
+    # (run with the bit running the workflow)
     input:
         expand(assemblies_dir + "{asm}.fasta", asm = asm_names)
     output:

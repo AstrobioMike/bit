@@ -365,7 +365,7 @@ rule combine_gene_annots_tax_and_coverage:
 
 rule get_cov_and_det:
     conda:
-        env("mapping.yaml")
+        env("magrec.yaml")
     input:
         bam = mapping_dir + "{ID}.bam",
         nt = genes_dir + "{ID}-genes.fasta"
@@ -508,8 +508,7 @@ rule call_genes:
 
 
 rule summarize_assemblies:
-    conda:
-        env("bit.yaml")
+    # (run with the bit running the workflow)
     input:
         expand(assemblies_dir + "{ID}-assembly.fasta", ID = sample_ID_list)
     output:

@@ -55,7 +55,7 @@ def test_check_conda_env_creation_logic(mock_pkg_path, mock_run, mock_exists):
 
     updated_config = check_conda_env(config)
 
-    called_path = mock_exists.call_args[0][0]
+    called_path = mock_exists.call_args_list[0][0][0]     # (the environment's path is what's checked first)
     assert "bit-assemble" in called_path
 
     # checking the conda create command was made correctly
