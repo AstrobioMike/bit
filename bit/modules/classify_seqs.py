@@ -438,7 +438,9 @@ def find_fasta_inputs(paths):
     """
     paths: fasta files and/or directories holding fasta files (those ending with one of FASTA_EXTENSIONS)
     Returns {input name: path}, the name being the file name without its extension (what the output
-    table is named for). Raises ValueError with a message for the user when the inputs can't be used.
+    table is named for). Files that would share a name are named with as many of their directories as tell them
+    apart too (dir-a/sample.fasta and dir-b/sample.fasta: dir-a-sample and dir-b-sample; see unique_input_names); a
+    file given twice is taken once. Raises ValueError with a message for the user when the inputs can't be used.
     """
 
     import os
@@ -454,15 +456,56 @@ def find_fasta_inputs(paths):
         else:
             files.append(path)
 
-    inputs = {}
+    seen = set()
     for path in files:
         if path.endswith(".gz"):
             raise ValueError(f"The fasta files can't be gzipped, but this one seems to be: '{path}'")
-        name = os.path.splitext(os.path.basename(path))[0]
-        if name in inputs:
-            raise ValueError(f"These two fasta files would give the same output table ('{name}-tax.tsv'): "
-                             f"'{inputs[name]}' and '{path}'")
-        inputs[name] = path
+    files = [path for path in files if not (os.path.realpath(path) in seen or seen.add(os.path.realpath(path)))]
 
+    inputs = unique_input_names(files)
     input_name_splitter(inputs)   # (raises if two names can't be told apart in the searched genes' names)
+    return inputs
+
+
+def unique_input_names(files):
+    """
+    {input name: path} for the fasta files: each named by its file name without its extension, unless others would
+    share that name; those are named with as few of their directories in front (joined with '-') as tell them apart
+    (with their extensions kept if their directories alone can't, e.g. dir/s.fa and dir/s.fasta). Raises ValueError if
+    a name still turns up twice.
+    """
+
+    import os
+    from collections import defaultdict
+
+    def name_from(path, depth, keep_extension):
+        file_name = os.path.basename(path)
+        dirs = [part for part in os.path.dirname(os.path.abspath(path)).split(os.sep) if part]
+        return "-".join(dirs[len(dirs) - depth:] + [file_name if keep_extension else os.path.splitext(file_name)[0]]) \
+            if depth else (file_name if keep_extension else os.path.splitext(file_name)[0])
+
+    groups = defaultdict(list)
+    for path in files:
+        groups[name_from(path, 0, False)].append(path)
+
+    inputs = {}
+    for name, paths in groups.items():
+        if len(paths) == 1:
+            named = {name: paths[0]}
+        else:
+            most = max(len(os.path.dirname(os.path.abspath(path)).split(os.sep)) for path in paths)
+            named = None
+            for keep_extension in (False, True):
+                for depth in range(1 if not keep_extension else 0, most + 1):
+                    names = [name_from(path, depth, keep_extension) for path in paths]
+                    if len(set(names)) == len(names):
+                        named = dict(zip(names, paths))
+                        break
+                if named:
+                    break
+        for unique_name, path in named.items():
+            if unique_name in inputs:
+                raise ValueError(f"These two fasta files would give the same output table ('{unique_name}-tax.tsv'): "
+                                 f"'{inputs[unique_name]}' and '{path}'")
+            inputs[unique_name] = path
     return inputs

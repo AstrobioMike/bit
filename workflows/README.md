@@ -267,7 +267,7 @@ Assigns taxonomy to each sequence in one or more fasta files, e.g. assembled con
 `--genomes` classifies each fasta file as a whole instead (a genome, MAG or bin): the sampled k-mers of all its contigs are pooled, and all its genes vote together. A whole genome has thousands of sampled k-mers, so a lower share is a solid signal: a species is assigned from k-mers when a reference genome holds at least 40% of them (`--genome-min-containment`). That value made no wrong species call for 46 benchmark genomes whose own species was hidden from the reference (sister species reached 37%), while calling 45 of the 46 right with it present; 20% (about 95% identity) mixed up close species. The same whole-genome classification gives the taxonomy of eukaryotic genomes in `bit characterize-genomes --euk`, and of MAGs and genomes on macOS, where GTDB-Tk doesn't run.
 
 ### Outputs
-With `--genomes`, one table, `genome-taxonomies.tsv`, with a row per input fasta (its name, the taxonomy by rank, and the evidence). Otherwise one table per input fasta, `<input name>-tax.tsv`, in the output directory, with one row per sequence: its ID, the taxonomy by rank ("NA" below the deepest rank assigned), and the evidence the taxonomic assignment came from ("k-mers", "proteins" or "none"), e.g.:
+With `--genomes`, one table, `genome-taxonomies.tsv`, with a row per input fasta (its name, the taxonomy by rank, and what made the call). Otherwise one table per input fasta, with one row per sequence: its ID, the taxonomy by rank ("NA" below the deepest rank assigned), and what made the call ("k-mers", "proteins" or "none"), e.g.:
 
 ```
 seq_id     domain    phylum           class                order              family              genus          species                 evidence

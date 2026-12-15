@@ -823,3 +823,19 @@ def test_megahit_memory_is_kept_within_the_runs_total(tmp_path, reads_dir, ref_d
         as_set, within_16_gb = pool.map(assemble_mem_mb, ([], ["memory_total_mb=16000"]))
     assert as_set == 32000
     assert within_16_gb == 16000
+
+
+def test_a_workflow_stopping_over_its_inputs_says_only_why(tmp_path, monkeypatch, capfd):
+    # exit_with_message (rules/common.smk) in a Snakefile: its message and one "Exiting for now :(", nothing from bit
+    # about snakemake failing
+    from bit.modules.snakemake import run_snakemake
+    smk_dir = wf.get_package_path("smk")
+    (tmp_path / "Snakefile").write_text(f'SMK = "{smk_dir}"\ninclude: SMK + "/rules/common.smk"\n'
+                                        'exit_with_message("a problem with the inputs :(")\nrule all:\n    input: []\n')
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        run_snakemake(["snakemake", "-c1", "-q"])
+    assert e.value.code == 1
+    out = " ".join("".join(capfd.readouterr()).split())
+    assert "a problem with the inputs :(" in out
+    assert out.count("Exiting for now") == 1 and "Snakemake failed" not in out

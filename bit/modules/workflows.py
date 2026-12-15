@@ -93,6 +93,8 @@ class Workflow:
     downloads_from: dict     # rule -> the URLs its jobs download from (checked before a run with such jobs starts)
     conda_envs_needed: object  # () -> the environment files of the conda environments a run uses, when bit sets them
                                # all up itself (--setup-envs-only), or None
+    check_inputs: object     # settings -> a note on the inputs to show before the run, or None; raises ValueError with a
+                             # message for the user when they can't be used (checked before snakemake starts), or None
 
 
 def load_workflow(name):
@@ -111,6 +113,7 @@ def load_workflow(name):
         runs_gtdbtk=getattr(module, "runs_gtdbtk", None),
         downloads_from=dict(getattr(module, "DOWNLOADS_FROM", {})),
         conda_envs_needed=getattr(module, "conda_envs_needed", None),
+        check_inputs=getattr(module, "check_inputs", None),
     )
 
 
@@ -375,6 +378,16 @@ def run_workflow(workflow, settings, args, command):
     if getattr(args, "setup_envs_only", False):
         _set_up_envs_only(workflow, args)
         return
+
+    # the inputs, where the workflow checks them up front (so a problem is said before anything else is done)
+    if workflow.check_inputs:
+        try:
+            inputs_note = workflow.check_inputs(settings)
+        except ValueError as problem:
+            _fail(str(problem))
+        if inputs_note:
+            report_message("Note: " + inputs_note, color="yellow", initial_indent="    ", subsequent_indent="    ",
+                           trailing_newline=True)
 
     # the reference databases: where they are (recorded in the run's config file), and which this run needs
     ref_dbs, ref_root, refs_in_output_dir = [], None, False

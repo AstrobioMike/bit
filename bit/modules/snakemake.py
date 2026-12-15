@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from subprocess import run
 from bit.modules.general import report_failure
 
@@ -267,8 +268,15 @@ def conda_env_urls(env_files):
     return list(dict.fromkeys(urls))
 
 
+# the exit code of a workflow that stopped over a problem with its inputs (exit_with_message in rules/common.smk), having
+# said what it was
+INPUT_PROBLEM_EXIT_CODE = 65
+
+
 def run_snakemake(cmd):
     process = run(cmd)
+    if process.returncode == INPUT_PROBLEM_EXIT_CODE:
+        sys.exit(1)
     if process.returncode != 0:
         message = "Snakemake failed. Hopefully its output above can help you spot why."
         report_failure(message)

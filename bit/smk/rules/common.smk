@@ -2,7 +2,7 @@
 
 import os
 import sys
-from bit.modules.snakemake import KNOWN_PATH_ENVS, RUN_INFO_DIR, platform_env_file
+from bit.modules.snakemake import INPUT_PROBLEM_EXIT_CODE, KNOWN_PATH_ENVS, RUN_INFO_DIR, platform_env_file
 
 # what a run writes about itself, apart from its results (the steps' logs and benchmarks; bit writes the config used and
 # the command there too)
@@ -37,9 +37,10 @@ def color_text(text, color = 'green'):
 
 
 def exit_with_message(message):
-    print(color_text(f"\n    {message}\n", "yellow"))
-    print("    Exiting for now.\n")
-    sys.exit(1)
+    """ stops the run over a problem with its inputs; bit then exits without adding to the message """
+    print(color_text(f"\n    {message}\n", "yellow"), flush=True)
+    print("  Exiting for now :(\n", file=sys.stderr)
+    sys.exit(INPUT_PROBLEM_EXIT_CODE)
 
 
 def read_id_list(path):

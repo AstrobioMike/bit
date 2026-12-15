@@ -261,13 +261,49 @@ def test_find_fasta_inputs(tmp_path):
 
     empty = tmp_path / "empty"
     empty.mkdir()
-    for bad, message in (([str(empty)], "No fasta files"), ([str(d), str(d / "a.fasta")], "same output table"),
+    # a file given twice (here, once through its directory) is taken once
+    assert find_fasta_inputs([str(d), str(d / "a.fasta")]) == {"a": str(d / "a.fasta"), "b": str(d / "b.fna")}
+    for bad, message in (([str(empty)], "No fasta files"),
                          ([str(tmp_path / "x.fasta.gz")], "gzipped"),
                          ([str(tmp_path / "a.fasta"), str(tmp_path / "a__b.fasta")], "can't be told apart")):
         with pytest.raises(ValueError, match=message):
             find_fasta_inputs(bad)
     # a name holding the separator is fine on its own
     assert find_fasta_inputs([str(tmp_path / "a__b.fasta")]) == {"a__b": str(tmp_path / "a__b.fasta")}
+
+
+def test_fasta_files_sharing_a_name_are_named_with_their_directories(tmp_path):
+    from bit.modules.classify_seqs import find_fasta_inputs, unique_input_names
+
+    for path in ("dir-a/sample.fasta", "dir-b/sample.fasta", "x/run/s.fa", "y/run/s.fa", "z/s.fa", "z/s.fasta", "other.fa"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(">s\nACGT\n")
+    t = lambda path: str(tmp_path / path)
+
+    # as few of their directories as tell them apart; the others keep their names
+    assert find_fasta_inputs([t("dir-a/sample.fasta"), t("dir-b/sample.fasta"), t("other.fa")]) == {
+        "dir-a-sample": t("dir-a/sample.fasta"), "dir-b-sample": t("dir-b/sample.fasta"), "other": t("other.fa")}
+    assert find_fasta_inputs([t("x/run/s.fa"), t("y/run/s.fa")]) == {"x-run-s": t("x/run/s.fa"), "y-run-s": t("y/run/s.fa")}
+    # in the same directory, by their extensions
+    assert find_fasta_inputs([t("z")]) == {"s.fa": t("z/s.fa"), "s.fasta": t("z/s.fasta")}
+    # three, two of them in directories of the same name
+    assert unique_input_names([t("x/run/s.fa"), t("y/run/s.fa"), t("z/s.fa")]) == {
+        "x-run-s": t("x/run/s.fa"), "y-run-s": t("y/run/s.fa"), f"{tmp_path.name}-z-s": t("z/s.fa")}
+
+
+def test_classify_seqs_checks_its_inputs_before_the_run(tmp_path, monkeypatch):
+    import pytest # type: ignore
+    from bit.smk.workflows.classify_seqs.params import check_inputs
+    for path in ("dir-a/sample.fasta", "dir-b/sample.fasta", "other.fa"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(">s\nACGT\n")
+    monkeypatch.chdir(tmp_path)
+
+    assert check_inputs({"fasta_files": [str(tmp_path / "other.fa")]}) is None
+    note = check_inputs({"fasta_files": [str(tmp_path / "dir-a/sample.fasta"), str(tmp_path / "dir-b/sample.fasta")]})
+    assert note.endswith("dir-a/sample.fasta -> dir-a-sample, dir-b/sample.fasta -> dir-b-sample")
+    with pytest.raises(ValueError, match="gzipped"):
+        check_inputs({"fasta_files": [str(tmp_path / "x.fasta.gz")]})
 
 
 def test_gene_names_split_by_the_input_names_even_when_they_hold_the_separator():

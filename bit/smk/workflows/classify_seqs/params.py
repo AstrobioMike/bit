@@ -26,6 +26,22 @@ def conda_envs_needed():
     return ["classify-seqs.yaml"]
 
 
+def check_inputs(settings):
+    """ the fasta files given, checked before the run (bit.modules.classify_seqs.find_fasta_inputs); says how any that
+        share a file name are told apart in the outputs """
+    import os
+    from bit.modules.classify_seqs import find_fasta_inputs
+    if not settings.get("fasta_files"):     # (none needed, e.g. with --setup-dbs-only)
+        return None
+    inputs = find_fasta_inputs(settings["fasta_files"])
+    renamed = [(name, path) for name, path in sorted(inputs.items())
+               if name != os.path.splitext(os.path.basename(path))[0]]
+    if renamed:
+        return ("Some of the fasta files share a file name, so their outputs are named with their directories too: " +
+                ", ".join(f"{os.path.relpath(path)} -> {name}" for name, path in renamed))
+    return None
+
+
 def ref_dbs_needed(settings):
     """ the reference databases (bit.modules.ref_dbs) a run uses """
     return ["tax-db"]
