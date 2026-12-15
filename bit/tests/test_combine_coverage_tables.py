@@ -12,12 +12,12 @@ def write(path, lines):
 
 
 def test_contig_tables_summed_by_lineage(tmp_path):
-    a = write(tmp_path / "a.tsv", ["contig_ID\tcoverage\t" + RANK_HEADER + "\tevidence",
+    a = write(tmp_path / "a.tsv", ["contig_ID\tcoverage\t" + RANK_HEADER + "\tcalled_by",
                                    f"c1\t10\t{ECOLI}\tk-mers", f"c2\t5\t{ECOLI}\tk-mers",
                                    f"c3\t3\t{ESCH}\tproteins", f"c4\t2\t{NONE}\tnone"])
-    b = write(tmp_path / "b.tsv", ["contig_ID\tcoverage\t" + RANK_HEADER + "\tevidence",
+    b = write(tmp_path / "b.tsv", ["contig_ID\tcoverage\t" + RANK_HEADER + "\tcalled_by",
                                    f"c1\t4\t{ESCH}\tproteins"])
-    empty = write(tmp_path / "empty.tsv", ["contig_ID\tcoverage\t" + RANK_HEADER + "\tevidence"])
+    empty = write(tmp_path / "empty.tsv", ["contig_ID\tcoverage\t" + RANK_HEADER + "\tcalled_by"])
     out, cpm = tmp_path / "out.tsv", tmp_path / "cpm.tsv"
 
     combine_contig_tables({"A": a, "B": b, "E": empty}, str(out), str(cpm))

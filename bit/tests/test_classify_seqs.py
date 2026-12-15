@@ -121,7 +121,7 @@ def test_classify_seqs_and_the_table_written(tmp_path):
     out = tmp_path / "tax.tsv"
     write_labels(out, ["c1", "c2", "c3", "c4"], labels)
     rows = [line.split("\t") for line in out.read_text().splitlines()]
-    assert rows[0] == ["seq_id", "domain", "phylum", "class", "order", "family", "genus", "species", "evidence"]
+    assert rows[0] == ["seq_id", "domain", "phylum", "class", "order", "family", "genus", "species", "called_by"]
     assert rows[2] == ["c2", *SALMO[:6], "NA", "proteins"]
     assert rows[4] == ["c4"] + ["NA"] * 7 + ["none"]
 

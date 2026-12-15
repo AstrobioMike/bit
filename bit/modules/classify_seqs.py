@@ -148,7 +148,7 @@ def classify(kmer_lineage, gene_lineage):
 ############################################################
 
 DIAMOND_COLUMNS = ("qseqid", "sseqid", "pident", "bitscore")   # the --outfmt 6 fields the search is run with
-TABLE_HEADER = ("seq_id",) + RANKS + ("evidence",)
+TABLE_HEADER = ("seq_id",) + RANKS + ("called_by",)
 NO_LABEL = "NA"
 
 
@@ -253,7 +253,7 @@ def classify_seqs(seq_ids, protein_hits, kmer_matches, kmer_counts, genome_linea
 
 
 def write_labels(path, seq_ids, labels):
-    """ one row per sequence: its ID, a column per rank (NA below where the label stops), and the evidence used """
+    """ one row per sequence: its ID, a column per rank (NA below where the label stops), and what made the call (called_by) """
 
     with open(path, "w") as out:
         out.write("\t".join(TABLE_HEADER) + "\n")
