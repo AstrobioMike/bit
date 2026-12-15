@@ -14,7 +14,7 @@
 
 -->
 
-## v2.16.1 (NOT YET RELEASED)
+## v2.16.1 (15-Dec-2026)
 
 ### Changed
 - `bit normalize-reads`, `bit filter-foldbacks`, and `bit find-overrep-seqs`
