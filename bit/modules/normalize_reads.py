@@ -23,7 +23,8 @@ Two passes:
      works at. A 150 bp read holding one SNP looks like an error until the count is known, and
      in a metagenome most reads are kept.)
   2. judging and writing: an anchor is solid when it's in at least 2 reads and at least 1% of
-     the upper quartile of the reads of the anchors within 2k bases of it (an error's
+     the median read count of the anchors within 2k bases of it, leaving out those under 1% of
+     the deepest of them (an error's
      neighbors are the same sequence without it); others are errors and count for nothing. A
      read's depth is that of its solid anchors at the `novel_fraction` quantile (its 25% least
      covered). At or under the target it's kept and written. Over it (a little over: the aim is

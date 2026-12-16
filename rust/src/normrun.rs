@@ -68,7 +68,7 @@ fn strand_error(i: usize, along: &[(u32, u64)], cells: &[Cell], deepest: f64, k:
         .count();
     balanced < STRAND_NEIGHBOURS
 }
-// experimental (all off by default; see Rules): a run of low anchors spanning at least
+// a run of low anchors spanning at least
 // STRETCH_SPAN_K k-mer lengths along a read is a stretch of the read's own sequence (a SNP's,
 // an error's or a chimeric junction's footprint spans under 2k bases); anchors in a footprint
 // run (see has_stretch()) are linked when within FOOTPRINT_LINK_K k-mer lengths of each other,
@@ -907,7 +907,7 @@ struct Rules {
     // one footprint can't set a short read's depth); a read with fewer solid anchors is judged
     // by its median. 0 (with the minor-branch rescue) turns it off
     min_low_rank: usize,
-    // EXPERIMENT (quality rule): an anchor not solid by its counts whose bases all have at least this quality is
+    // the quality rule: an anchor not solid by its counts whose bases all have at least this quality is
     // sequence of its own seen rarely, not an error, and counts as solid at its own count (0 = off)
     qual_min: u8,
 }
@@ -1362,7 +1362,7 @@ impl AnchorCounts {
                             .collect()
                     };
                     let mut calls = judge(&rules);
-                    // EXPERIMENT: are the qualities telling? In deep reads that are mostly solid, the anchors not solid
+                    // are the qualities telling? In deep reads that are mostly solid, the anchors not solid
                     // by their counts are errors: the share of those that are well read, beside the share of solid ones
                     if rules.qual_min > 0 {
                         let (mut e, mut ew, mut sc, mut sa, mut n) = (0u64, 0u64, 0u64, 0u64, 0u64);
