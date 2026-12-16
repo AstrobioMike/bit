@@ -47,6 +47,9 @@ def build_parser(parent_subparsers=None, show_fine=False):
         if 5 or more anchors that appear both forward and reverse-complemented agree on where the read "turns", and those
         pairs comprise at least a quarter of the anchors on the read's shorter side of the turn (which helps delineate
         amplification artifacts from legit inverted repeats). A folded read is cut to its longer arm and checked again.
+        The reads are gone through once before any are cut, to find folds that are at inverted repeats in the genome itself:
+        where most of the reads folding at a place (and at least 3) continue past both arms, with the arms ending at
+        about the same length. Those folds are left whole.
         --kmer-size and --min-shared are for short reads and aren't used in this mode.
         """
 
@@ -244,6 +247,9 @@ def print_summary(counts, paths, paired, hifi=False):
         if q:
             print(f"        gap between the arms: median {q[1]:,} bp "
                   f"(quartiles {q[0]:,}-{q[2]:,})")
+        if counts.reads_with_genomic_fold_left_whole:
+            print(f"        {counts.reads_with_genomic_fold_left_whole:,} reads with a fold at a genomic inverted repeat, "
+                  "left whole there")
     if counts.reads_dropped_short:
         print(f"        {counts.reads_dropped_short:,} reads shorter than --min-length after cutting dropped")
     print()

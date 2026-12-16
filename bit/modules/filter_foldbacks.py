@@ -26,8 +26,14 @@ places. A long read can hold both arms and the gap between them (~50-400 bp in P
 reads), so every fold is found within the read; it is cut to its longer arm, ending where that
 arm's paired stretch ends, and checked again (a read can fold more than once). As a long read is
 mostly not fold, a fold must also pair a quarter of the anchors on the read's shorter side of it,
-which leaves genomic inverted repeats inside long flanks alone. Keep this in step with shifia's
-shifia/modules/pta.py and rust/src/pta.rs.
+which leaves genomic inverted repeats inside long flanks alone. Others can still fold a read that
+crosses them, so the file is gone through once first to find where the folds are. A genomic
+inverted repeat's arms end at the same places in every read, and the reads crossing it run on past
+both, while an artifact's shorter arm runs to the read's end. Where most of the reads folding once
+at a place run on past both arms, with arms of one length, at least LONG_MIN_COUNT of them, the
+fold is left whole, and the read is checked again for a fold of its own elsewhere. Reads ending
+inside the arms count against a place, so arms long next to the reads are still cut. Keep this in
+step with shifia's shifia/modules/pta.py and rust/src/pta.rs.
 """
 
 import os
@@ -54,6 +60,8 @@ MIN_LENGTH = 50
 LONG_K = 21
 LONG_DENSITY = 4
 LONG_MIN_LENGTH = 100
+# and its default --min-count: the reads needed to call a genomic inverted repeat
+LONG_MIN_COUNT = 3
 
 
 def output_paths(output_dir, output_prefix="", paired=True, fastq=True):
@@ -110,7 +118,7 @@ class Counts:
     FIELDS = ["reads_or_pairs_in", "foldback_pairs", "pairs_with_fold_in_a_read",
               "pairs_with_fold_between_mates", "reads_cut", "folds_cut",
               "mates_written_as_singles", "reads_dropped_short", "pairs_out", "reads_out",
-              "bases_in", "bases_out"]
+              "bases_in", "bases_out", "reads_with_genomic_fold_left_whole"]
 
     def __init__(self, values=None, middles=None):
         for f, v in zip(self.FIELDS, values or [0] * len(self.FIELDS)):
@@ -128,11 +136,11 @@ class Counts:
         return [(f, getattr(self, f)) for f in self.FIELDS]
 
 
-def _run(fn, total, unit, show_progress):
+def _run(fn, total, unit, show_progress, desc=None):
     """
     Runs one pass of the compiled core with bit's usual capped, kept bar over the bytes of the
-    input and a running count. The pass runs in a thread of its own (it lets go of the GIL)
-    while this one draws the bar.
+    input and a running count (after `desc`, if given). The pass runs in a thread of its own (it
+    lets go of the GIL) while this one draws the bar.
     """
     from bit._native import Progress
     prog = Progress()
@@ -150,7 +158,7 @@ def _run(fn, total, unit, show_progress):
     print()
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
-    with tqdm(total=total, unit="B", unit_scale=True, unit_divisor=1024, ncols=80, file=sys.stdout,
+    with tqdm(total=total, desc=desc, unit="B", unit_scale=True, unit_divisor=1024, ncols=80, file=sys.stdout,
               bar_format="    {l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}{postfix}]") as bar:
         bar.set_postfix_str(f"0 {unit}")
         while thread.is_alive():
@@ -174,9 +182,10 @@ def filter_foldbacks(read_1, read_2=None, output_dir="filter-foldbacks", output_
     reads are long single reads (read_2 must be None) and k and min_shared aren't used (see
     the module's notes); min_length defaults to 50 for short reads and 100 for long ones.
     Reading, fold finding and writing are in the compiled core (filter_foldback_files), spread
-    over the threads set with bit._native.set_threads.
+    over the threads set with bit._native.set_threads. Long reads are gone through twice: first
+    to find the genomic inverted repeats whose folds are left whole, then to cut the rest.
     """
-    from bit._native import filter_foldback_files
+    from bit._native import filter_foldback_files, genomic_turns
 
     if hifi and read_2 is not None:
         raise ValueError("long reads (hifi) are single reads: no read 2")
@@ -190,13 +199,22 @@ def filter_foldbacks(read_1, read_2=None, output_dir="filter-foldbacks", output_
     paths = output_paths(output_dir, output_prefix, paired, fastq)
     outputs = [paths["r1"], paths["r2"], paths["singles"]] if paired else [paths["reads"]]
 
+    genomic = None
+
+    def census(prog):
+        return genomic_turns(read_1, LONG_K, LONG_DENSITY, LONG_MIN_COUNT, progress=prog)
+
     def work(prog):
         return filter_foldback_files(read_1, read_2, outputs, LONG_K if hifi else k, min_shared,
-                                     min_length, hifi=hifi, density=LONG_DENSITY, progress=prog)
+                                     min_length, hifi=hifi, density=LONG_DENSITY, genomic=genomic,
+                                     progress=prog)
 
     try:
         total = sum(os.path.getsize(p) for p in ([read_1, read_2] if paired else [read_1]))
-        values, written, middles = _run(work, total, "pairs" if paired else "reads", show_progress)
+        if hifi:
+            genomic = _run(census, total, "reads", show_progress, "Finding")
+        values, written, middles = _run(work, total, "pairs" if paired else "reads", show_progress,
+                                        "Cutting" if hifi else None)
     except (ValueError, OSError) as e:  # a problem with the input files
         print(f"\n    {read_file_problem(e)}")
         notify_premature_exit()
@@ -209,15 +227,17 @@ def filter_foldbacks(read_1, read_2=None, output_dir="filter-foldbacks", output_
 
 SINGLE_FIELDS = ("reads_or_pairs_in", "reads_cut", "folds_cut", "reads_dropped_short",
                  "reads_out", "bases_in", "bases_out")
+LONG_FIELDS = ("reads_with_genomic_fold_left_whole",)
 
 
 def _write_summary(paths, counts, paired, long=False):
     """ summary.tsv: the pair counts too with paired reads; the gaps between the arms with long ones """
-    keep = SINGLE_FIELDS
+    keep = (SINGLE_FIELDS + LONG_FIELDS if long
+            else [f for f in counts.FIELDS if f not in LONG_FIELDS] if paired else SINGLE_FIELDS)
     with open(paths["summary"], "w") as out:
         out.write("measure\tvalue\n")
         for name, value in counts.rows():
-            if paired or name in keep:
+            if name in keep:
                 out.write(f"{name}\t{value}\n")
         q = counts.middle_quartiles() if long else None
         if q:

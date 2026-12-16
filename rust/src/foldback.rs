@@ -204,7 +204,9 @@ pub fn scan_foldbacks(
 // unpaired middle between them (PTA's is ~50-400 bp), and both arms of a fold share many anchors.
 // Unlike short reads, a long read is mostly NOT fold, so a fold also has to pair a fair share of
 // the anchors on the read's shorter side of it (min_fraction): a genomic inverted repeat inside
-// long flanks pairs only a few.
+// long flanks pairs only a few. One with longer arms, or nearer a read's end, can pair enough,
+// so the reads are gone through once first to find those (see genomic_turns), and a fold at one
+// is left whole.
 
 // Every tie is broken the same way on either strand (as in shifia), so a read and its reverse complement keep the same
 // sequence: of windows holding as many folds, the one whose median fold is nearest the read's middle, then the
@@ -218,8 +220,22 @@ fn lesser_strand(x: &[u8]) -> Vec<u8> {
     if r.as_slice() < x { r } else { x.to_vec() }
 }
 
-/// one fold in seq: (end of the left arm's paired stretch, start of the right arm's paired
-/// stretch, unpaired middle), from the pairs of anchors seen both ways that agree on the fold
+/// one fold found in a long read
+struct LongFold {
+    /// end of the left arm's paired stretch, start of the right arm's
+    left_end: usize,
+    right_start: usize,
+    /// the unpaired middle between them
+    middle: i64,
+    /// the read beyond the paired stretches: before the left arm's, after the right arm's
+    tails: (i64, i64),
+    /// the place: the hashes of the min_pairs pairs nearest the turn (the same whichever strand the read is on)
+    inner: Vec<u64>,
+}
+
+/// one fold in seq, from the pairs of anchors seen both ways that agree on the fold, passing over folds whose place
+/// holds a hash of `genomic` (genomic inverted repeats, see genomic_turns) for the next best; and whether one was
+/// passed
 fn long_fold(
     seq: &[u8],
     k: usize,
@@ -227,7 +243,8 @@ fn long_fold(
     min_pairs: usize,
     min_fraction: f64,
     tolerance: i64,
-) -> Option<(usize, usize, i64)> {
+    genomic: &FxHashSet<u64>,
+) -> (Option<LongFold>, bool) {
     let mut by_hash: FxHashMap<u64, Vec<(i64, bool)>> = FxHashMap::default();
     let mut positions: Vec<i64> = Vec::new();
     crate::anchors::for_each_anchor(seq, k, threshold, |p, h, f| {
@@ -235,11 +252,11 @@ fn long_fold(
         positions.push(p as i64);
     });
     if positions.len() < 2 * min_pairs {
-        return None;
+        return (None, false);
     }
-    // pairs (lo, hi) of one k-mer seen both ways; their fold is (lo + hi + k) / 2, kept doubled
-    let mut pairs: Vec<(i64, i64, i64)> = Vec::new();
-    for occ in by_hash.values() {
+    // pairs (lo, hi) of one k-mer h seen both ways; their fold is (lo + hi + k) / 2, kept doubled
+    let mut pairs: Vec<(i64, i64, i64, u64)> = Vec::new();
+    for (&h, occ) in by_hash.iter() {
         if occ.len() < 2 {
             continue;
         }
@@ -252,12 +269,9 @@ fn long_fold(
                     continue;
                 }
                 let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-                pairs.push((lo + hi + k as i64, lo, hi));
+                pairs.push((lo + hi + k as i64, lo, hi, h));
             }
         }
-    }
-    if pairs.len() < min_pairs {
-        return None;
     }
     pairs.sort_unstable();
     // the most agreeing window of folds (2 * tolerance wide, in doubled units)
@@ -265,11 +279,11 @@ fn long_fold(
     // (of windows as full, the one whose middle fold is nearest the read's middle: the same window whichever strand
     // the read is on, a fold at d from one end being at d from the other on the other strand)
     let len2 = 2 * seq.len() as i64; // the read's middle, in doubled units, doubled again
-    let mid4 = |c: &[(i64, i64, i64)]| c[(c.len() - 1) / 2].0 + c[c.len() / 2].0;
+    let mid4 = |c: &[(i64, i64, i64, u64)]| c[(c.len() - 1) / 2].0 + c[c.len() / 2].0;
     // (and of two as near, one each side of the middle, the one whose stretch of paired anchors, then its two arms
     // and the stretch between them, read the lesser on their lesser strands: the same one on either strand)
     let canon = |a: usize, b: usize| lesser_strand(&seq[a.min(b).min(seq.len())..a.max(b).min(seq.len())]);
-    let span = |c: &[(i64, i64, i64)]| {
+    let span = |c: &[(i64, i64, i64, u64)]| {
         let lo = c.iter().map(|x| x.1).min().unwrap() as usize;
         let hi = c.iter().map(|x| x.2).max().unwrap() as usize + k;
         let left_end = c.iter().map(|x| x.1).max().unwrap() as usize + k;
@@ -277,54 +291,76 @@ fn long_fold(
         let (a, b) = (canon(lo, left_end), canon(right_start, hi));
         (canon(lo, hi), a.clone().min(b.clone()), a.max(b), canon(left_end, right_start))
     };
-    let (mut best, mut best_at, mut j) = (0usize, 0usize, 0usize);
-    for i in 0..pairs.len() {
-        while pairs[i].0 - pairs[j].0 > w {
-            j += 1;
+    let mut passed = false;
+    loop {
+        if pairs.len() < min_pairs {
+            return (None, passed);
         }
-        let n = i + 1 - j;
-        let better = n > best || (n == best && {
-            let (here, there) = (&pairs[j..=i], &pairs[best_at..best_at + best]);
-            match (mid4(here) - len2).abs().cmp(&(mid4(there) - len2).abs()) {
-                Ordering::Less => true,
-                Ordering::Greater => false,
-                Ordering::Equal => span(here) < span(there),
+        let (mut best, mut best_at, mut j) = (0usize, 0usize, 0usize);
+        for i in 0..pairs.len() {
+            while pairs[i].0 - pairs[j].0 > w {
+                j += 1;
             }
-        });
-        if better {
-            best = n;
-            best_at = j;
+            let n = i + 1 - j;
+            let better = n > best || (n == best && {
+                let (here, there) = (&pairs[j..=i], &pairs[best_at..best_at + best]);
+                match (mid4(here) - len2).abs().cmp(&(mid4(there) - len2).abs()) {
+                    Ordering::Less => true,
+                    Ordering::Greater => false,
+                    Ordering::Equal => span(here) < span(there),
+                }
+            });
+            if better {
+                best = n;
+                best_at = j;
+            }
         }
+        if best < min_pairs {
+            return (None, passed);
+        }
+        let chosen = &pairs[best_at..best_at + best];
+        // (the median fold: of an even number, between the middle two)
+        let fold4 = mid4(chosen);
+        let left_end = chosen.iter().map(|x| x.1).max().unwrap() + k as i64;
+        let right_start = chosen.iter().map(|x| x.2).min().unwrap();
+        // enough of the shorter side's anchors paired (a stray inverted repeat pairs a few)
+        let left_side = positions.iter().filter(|&&p| 4 * (p + k as i64) <= fold4).count();
+        let right_side = positions.iter().filter(|&&p| 4 * p >= fold4).count();
+        let shorter = match fold4.cmp(&len2) {
+            Ordering::Less => left_side,
+            Ordering::Greater => right_side,
+            Ordering::Equal => left_side.min(right_side),
+        };
+        if (best as f64) < min_fraction * shorter.max(1) as f64 {
+            return (None, passed);
+        }
+        let lo = chosen.iter().map(|x| x.1).min().unwrap();
+        let hi = chosen.iter().map(|x| x.2).max().unwrap() + k as i64;
+        let mut inner: Vec<(i64, u64)> = chosen.iter().map(|x| (x.2 - x.1, x.3)).collect();
+        inner.sort_unstable();
+        inner.truncate(min_pairs);
+        let inner: Vec<u64> = inner.into_iter().map(|(_, h)| h).collect();
+        if inner.iter().any(|h| genomic.contains(h)) {
+            // (a genomic inverted repeat: the read is looked at again without its pairs, for a fold of its own)
+            passed = true;
+            pairs.drain(best_at..best_at + best);
+            continue;
+        }
+        let fold = LongFold {
+            left_end: left_end.max(0) as usize,
+            right_start: right_start.max(0) as usize,
+            middle: (right_start - left_end).max(0),
+            tails: (lo, seq.len() as i64 - hi),
+            inner,
+        };
+        return (Some(fold), passed);
     }
-    if best < min_pairs {
-        return None;
-    }
-    let chosen = &pairs[best_at..best_at + best];
-    // (the median fold: of an even number, between the middle two)
-    let fold4 = mid4(chosen);
-    let left_end = chosen.iter().map(|x| x.1).max().unwrap() + k as i64;
-    let right_start = chosen.iter().map(|x| x.2).min().unwrap();
-    // enough of the shorter side's anchors paired (a stray inverted repeat pairs a few)
-    let left_side = positions.iter().filter(|&&p| 4 * (p + k as i64) <= fold4).count();
-    let right_side = positions.iter().filter(|&&p| 4 * p >= fold4).count();
-    let shorter = match fold4.cmp(&len2) {
-        Ordering::Less => left_side,
-        Ordering::Greater => right_side,
-        Ordering::Equal => left_side.min(right_side),
-    };
-    if (best as f64) < min_fraction * shorter.max(1) as f64 {
-        return None;
-    }
-    let middle = (right_start - left_end).max(0);
-    Some((
-        left_end.max(0) as usize,
-        right_start.max(0) as usize,
-        middle,
-    ))
 }
 
 /// (start, end) of the long read to keep, folds cut, a sharp fold left whole (0/1, only with
-/// min_middle > 0), and the first fold's unpaired middle (-1 for no fold found)
+/// min_middle > 0), the first fold's unpaired middle (-1 for no fold found), and whether a fold
+/// was left whole at a genomic inverted repeat (one whose place holds a hash of `genomic`; the
+/// read is still cut at a fold of its own elsewhere)
 #[allow(clippy::too_many_arguments)]
 fn long_trim(
     b: &[u8],
@@ -335,18 +371,22 @@ fn long_trim(
     min_fraction: f64,
     tolerance: i64,
     max_folds: usize,
-) -> (u32, u32, u8, u8, i32) {
+    genomic: &FxHashSet<u64>,
+) -> (u32, u32, u8, u8, i32, bool) {
     let (mut start, mut end) = (0usize, b.len());
-    let (mut cuts, mut sharp, mut first) = (0u8, 0u8, -1i32);
+    let (mut cuts, mut sharp, mut first, mut kept) = (0u8, 0u8, -1i32, false);
     for _ in 0..max_folds {
-        let Some((left_end, right_start, middle)) = long_fold(
+        let (found, passed) = long_fold(
             &b[start..end],
             k,
             threshold,
             min_pairs,
             min_fraction,
             tolerance,
-        ) else {
+            genomic,
+        );
+        kept |= passed;
+        let Some(LongFold { left_end, right_start, middle, .. }) = found else {
             break;
         };
         if first < 0 {
@@ -371,12 +411,13 @@ fn long_trim(
         }
         cuts += 1;
     }
-    (start as u32, end as u32, cuts, sharp, first)
+    (start as u32, end as u32, cuts, sharp, first, kept)
 }
 
 /// For each long read: (start, end) of what to keep, folds cut, a sharp fold left whole (0/1),
 /// and the first fold's unpaired middle (-1 for no fold found). Anchors are k-mers sampled at
-/// about 1 in `density`; defaults are shifia's.
+/// about 1 in `density`; defaults are shifia's. Every fold found is cut: from the reads given
+/// alone, none is known to be at a genomic inverted repeat (see genomic_turns).
 #[pyfunction]
 #[pyo3(signature = (seqs, k=21, density=4, min_middle=0, min_pairs=5, min_fraction=0.25,
                     tolerance=50, max_folds=4))]
@@ -398,10 +439,11 @@ pub fn trim_long_folds(
         ));
     }
     let threshold = crate::anchors::threshold(density);
+    let none = FxHashSet::default();
     Ok(py.detach(|| {
         seqs.par_iter()
             .map(|s| {
-                long_trim(
+                let (start, end, cuts, sharp, first, _) = long_trim(
                     s.as_bytes(),
                     k,
                     threshold,
@@ -410,10 +452,100 @@ pub fn trim_long_folds(
                     min_fraction,
                     tolerance,
                     max_folds,
-                )
+                    &none,
+                );
+                (start, end, cuts, sharp, first)
             })
             .collect()
     }))
+}
+
+// A genomic inverted repeat (two copies of a stretch facing each other, with or without sequence
+// between them) folds a read that crosses it the same way an artifact does. What tells the two
+// apart is what lies past the fold: a genomic one's arms end at the same places in every read,
+// and a read that crosses them runs on past both, while an artifact's shorter arm runs to the
+// read's end. Reads that end inside the arms show no flank on that side and count against a
+// place, so arms long next to the reads are still cut. (As shifia's genomic_turns and fold_places.)
+
+/// the place of a read's fold, if it folds once: the hashes of the place (see LongFold.inner,
+/// each once), each with the length of the paired stretches (the mean of the two) where the read
+/// runs on past them on both sides by more than `tolerance`, else -1. A read with another fold
+/// (found without the first's pairs) tells nothing of either place: one that turned twice runs
+/// on past its first fold's arms too, and a fold-back's arm can hold a genomic inverted repeat
+fn fold_place(b: &[u8], k: usize, threshold: u64, min_pairs: usize, min_fraction: f64, tolerance: i64) -> Vec<(u64, i64)> {
+    let find = |genomic: &FxHashSet<u64>| long_fold(b, k, threshold, min_pairs, min_fraction, tolerance, genomic).0;
+    let Some(f) = find(&FxHashSet::default()) else {
+        return Vec::new();
+    };
+    if find(&f.inner.iter().copied().collect()).is_some() {
+        return Vec::new();
+    }
+    let arm = if f.tails.0.min(f.tails.1) > tolerance {
+        (f.left_end as i64 - f.tails.0 + (b.len() as i64 - f.tails.1) - f.right_start as i64) / 2
+    } else {
+        -1
+    };
+    let mut hashes = f.inner;
+    hashes.sort_unstable();
+    hashes.dedup();
+    hashes.into_iter().map(|h| (h, arm)).collect()
+}
+
+/// the place hashes that are a genomic inverted repeat's, from every read's fold_place: those
+/// where the reads running on past both arms, with arms of one length (the most within
+/// `tolerance` of each other), are a plain majority of the reads folding once there, and at
+/// least `min_count`. In order.
+fn genomic_places(mut folds: Vec<(u64, i64)>, min_count: usize, tolerance: i64) -> Vec<u64> {
+    folds.par_sort_unstable();
+    let mut found = Vec::new();
+    for place in folds.chunk_by(|a, b| a.0 == b.0) {
+        // (sorted: those not running on past both arms, -1, come first)
+        let arms = &place[place.partition_point(|x| x.1 < 0)..];
+        let (mut agree, mut from) = (0usize, 0usize);
+        for to in 0..arms.len() {
+            while arms[to].1 - arms[from].1 > tolerance {
+                from += 1;
+            }
+            agree = agree.max(to + 1 - from);
+        }
+        if 2 * agree > place.len() && agree >= min_count {
+            found.push(place[0].0);
+        }
+    }
+    found
+}
+
+/// The genomic inverted repeats long reads fold at, found by going through the whole file once:
+/// the hashes of their places, for filter_foldback_files (see above). `k` and `density` need to
+/// be the same there.
+#[pyfunction]
+#[pyo3(signature = (reads, k=21, density=4, min_count=3, progress=None))]
+pub fn genomic_turns(
+    py: Python<'_>,
+    reads: String,
+    k: usize,
+    density: u64,
+    min_count: usize,
+    progress: Option<PyRef<crate::Progress>>,
+) -> PyResult<Vec<u64>> {
+    if !(5..=31).contains(&k) {
+        return Err(pyo3::exceptions::PyValueError::new_err("k must be between 5 and 31"));
+    }
+    let threshold = crate::anchors::threshold(density);
+    let progress = crate::arc(&progress);
+    py.detach(|| -> io::Result<Vec<u64>> {
+        let (batches, _, spent) = spawn_reader(reads, None, LONG_BATCH, progress)?;
+        let mut folds = Vec::new();
+        for b in batches {
+            let (b, _) = b?;
+            folds.par_extend(b.par_iter().with_max_len(LONG_CHUNK).flat_map_iter(|rec| {
+                fold_place(&rec.seq1, k, threshold, LONG_MIN_PAIRS, LONG_MIN_FRACTION, LONG_TOLERANCE)
+            }));
+            let _ = spent.send(b);
+        }
+        Ok(genomic_places(folds, min_count, LONG_TOLERANCE))
+    })
+    .map_err(crate::to_py_err)
 }
 
 // Whole files (`bit filter-foldbacks`): reading, finding and cutting folds, and writing the
@@ -427,12 +559,17 @@ const SHORT_BATCH: usize = 16_384;
 const SHORT_CHUNK: usize = 128;
 const LONG_BATCH: usize = 1_024;
 const LONG_CHUNK: usize = 8;
+// shifia's settings for a fold in a long read (the defaults of trim_long_folds)
+const LONG_MIN_PAIRS: usize = 5;
+const LONG_MIN_FRACTION: f64 = 0.25;
+const LONG_TOLERANCE: i64 = 50;
+const LONG_MAX_FOLDS: usize = 4;
 // the unpaired middles kept for the summary's quartiles (long reads)
 const MAX_MIDDLES: usize = 1_000_000;
 
 /// what a pass found, in the order of bit's Counts.FIELDS
 #[derive(Default)]
-struct Tally([u64; 12]);
+struct Tally([u64; 13]);
 
 // Tally's fields
 const IN: usize = 0;
@@ -447,6 +584,7 @@ const PAIRS_OUT: usize = 8;
 const READS_OUT: usize = 9;
 const BASES_IN: usize = 10;
 const BASES_OUT: usize = 11;
+const GENOMIC_LEFT: usize = 12;
 
 /// one chunk's output: a gzip member for each output file (empty if nothing went to it), what
 /// it found, and the unpaired middles of its cut long reads
@@ -475,6 +613,8 @@ struct Settings {
     min_length: usize,
     threshold: u64,
     fastq: bool,
+    /// the genomic inverted repeats' places, whose folds are left whole (long reads)
+    genomic: FxHashSet<u64>,
 }
 
 /// short reads or pairs: outputs are (reads) single-end, or (r1, r2, fold-back mates) paired
@@ -538,10 +678,13 @@ fn long_chunk(chunk: &[Rec], st: &Settings) -> ChunkOut {
     let mut scratch = [Vec::new(), Vec::new()];
     for rec in chunk {
         let a = &rec.seq1;
-        let (start, end, folds, _, middle) = long_trim(a, st.k, st.threshold, 0, 5, 0.25, 50, 4);
+        let (start, end, folds, _, middle, kept) = long_trim(
+            a, st.k, st.threshold, 0, LONG_MIN_PAIRS, LONG_MIN_FRACTION, LONG_TOLERANCE, LONG_MAX_FOLDS, &st.genomic,
+        );
         let (start, end) = (start as usize, end as usize);
         t.0[IN] += 1;
         t.0[BASES_IN] += a.len() as u64;
+        t.0[GENOMIC_LEFT] += kept as u64;
         if folds > 0 {
             t.0[READS_CUT] += 1;
             t.0[FOLDS_CUT] += folds as u64;
@@ -645,11 +788,11 @@ fn run_filter(
 /// [reads]; paired [read 1, read 2, fold-back mates] (gzipped). Returns what was found (bit's
 /// Counts.FIELDS, in order), whether each output got any reads, and the unpaired middles of the
 /// cut long reads (the first million). Short reads: k-mers of `k`, `min_shared` to call a fold.
-/// Long reads (`hifi`): anchors of `k` sampled at about 1 in `density`. Cut pieces under
-/// `min_length` are dropped.
+/// Long reads (`hifi`): anchors of `k` sampled at about 1 in `density`; folds at the places in
+/// `genomic` (see genomic_turns) are left whole. Cut pieces under `min_length` are dropped.
 #[pyfunction]
 #[pyo3(signature = (read_1, read_2, outputs, k, min_shared, min_length, hifi=false, density=4,
-                    progress=None))]
+                    genomic=None, progress=None))]
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn filter_foldback_files(
     py: Python<'_>,
@@ -661,6 +804,7 @@ pub fn filter_foldback_files(
     min_length: usize,
     hifi: bool,
     density: u64,
+    genomic: Option<Vec<u64>>,
     progress: Option<PyRef<crate::Progress>>,
 ) -> PyResult<(Vec<u64>, Vec<bool>, Vec<i32>)> {
     if !(5..=31).contains(&k) {
@@ -672,7 +816,14 @@ pub fn filter_foldback_files(
             "outputs: [reads] for single-end or long reads, [read 1, read 2, fold-back mates] for pairs",
         ));
     }
-    let st = Settings { k, min_shared, min_length, threshold: crate::anchors::threshold(density), fastq: false };
+    let st = Settings {
+        k,
+        min_shared,
+        min_length,
+        threshold: crate::anchors::threshold(density),
+        fastq: false,
+        genomic: genomic.unwrap_or_default().into_iter().collect(),
+    };
     let progress = crate::arc(&progress);
     let (tally, wrote, middles) = py
         .detach(|| run_filter(read_1, read_2, outputs, st, hifi, progress))
@@ -752,7 +903,9 @@ mod tests {
     }
 
     fn long_cut(read: &[u8]) -> (u32, u32, u8, u8, i32) {
-        long_trim(read, 21, crate::anchors::threshold(4), 0, 5, 0.25, 50, 4)
+        let none = FxHashSet::default();
+        let (s, e, f, sharp, middle, _) = long_trim(read, 21, crate::anchors::threshold(4), 0, 5, 0.25, 50, 4, &none);
+        (s, e, f, sharp, middle)
     }
 
     #[test]

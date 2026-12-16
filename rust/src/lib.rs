@@ -1099,6 +1099,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(collect_contexts, m)?)?;
     m.add_function(wrap_pyfunction!(foldback::scan_foldbacks, m)?)?;
     m.add_function(wrap_pyfunction!(foldback::trim_long_folds, m)?)?;
+    m.add_function(wrap_pyfunction!(foldback::genomic_turns, m)?)?;
     m.add_function(wrap_pyfunction!(foldback::filter_foldback_files, m)?)?;
     m.add_class::<Matcher>()?;
     m.add_function(wrap_pyfunction!(normrun::count_anchors, m)?)?;

@@ -14,6 +14,14 @@
 
 -->
 
+## v2.16.2 (NOT YET RELEASED)
+
+### Changed
+- `bit filter-foldbacks --hifi`
+  - folds at suspected inverted repeats in the genome itself are now left whole instead of being treated as an artifactual foldback and cut
+
+---
+
 ## v2.16.1 (15-Dec-2026)
 
 ### Changed

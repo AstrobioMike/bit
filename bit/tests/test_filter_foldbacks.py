@@ -286,6 +286,35 @@ def test_filter_foldbacks_hifi(tmp_path, long_template):
     assert summary["folds_cut"] == "2" and "gap_between_arms_median" in summary
 
 
+def test_filter_foldbacks_hifi_leaves_genomic_inverted_repeats_whole(tmp_path):
+    # a genome with an inverted repeat (1,500 bp arms, 300 between them): reads crossing it fold there with both
+    # flanks past the arms, and are left whole. Fold-backs are cut, even several turning at one place (their shorter
+    # arm runs to the read's end), as are one whose longer arm holds the inverted repeat (at its own fold) and reads
+    # that turned twice at one place (a stretch, its reverse complement, the stretch again: past both arms too)
+    g = rand_seq(40000, random.Random(12))
+    arm = g[10000:11500]
+    g = g[:11800] + rc(arm) + g[13300:]
+    crossing = [g[9000 + 60 * i:15000 + 60 * i] for i in range(6)]
+    folded = [g[26000 - 50 * i:30000] + rc(g[27600 - 40 * i:29700]) for i in range(6)]
+    held = g[9000:16000] + rc(g[14500:15800])
+    twice = [g[19000 - 40 * i:22000] + rc(g[20500:21800]) + g[20700:21700 + 30 * i] for i in range(4)]
+    recs = ([(f"c{i}", r) for i, r in enumerate(crossing)] + [(f"f{i}", r) for i, r in enumerate(folded)]
+            + [("h", held)] + [(f"t{i}", r) for i, r in enumerate(twice)])
+    write_fastq(tmp_path / "hifi.fq", [(n, s, "I" * len(s)) for n, s in recs])
+    out = tmp_path / "out"
+    out.mkdir()
+    counts, paths = filter_foldbacks(str(tmp_path / "hifi.fq"), None, str(out), show_progress=False,
+                                     hifi=True)
+    seqs = dict(zip(read_names(paths["reads"]), read_seqs(paths["reads"])))
+    assert all(seqs[f"c{i}"] == crossing[i] for i in range(6))
+    assert all(len(seqs[f"f{i}"]) < len(folded[i]) for i in range(6))
+    assert 6400 <= len(seqs["h"]) <= 6900 and held.startswith(seqs["h"])
+    assert all(len(seqs[f"t{i}"]) < len(twice[i]) for i in range(4))
+    assert counts.reads_cut == 11 and counts.reads_with_genomic_fold_left_whole == 7
+    summary = dict(l.rstrip("\n").split("\t") for l in open(paths["summary"]))
+    assert summary["reads_with_genomic_fold_left_whole"] == "7"
+
+
 def test_filter_foldbacks_hifi_drops_short_pieces(tmp_path, long_template):
     t = long_template
     # the kept arm (~950 bp) is under min_length, so the read goes
