@@ -14,7 +14,7 @@
 
 -->
 
-## v2.16.2 (NOT YET RELEASED)
+## v2.16.2 (18-Dec-2026)
 
 ### Added
 - `bit run-wf metagenomics --normalize` normalizes read depth with `bit normalize-reads` before assembly (see `-H` detailed help for tunable parameters)
