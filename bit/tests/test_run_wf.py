@@ -825,6 +825,91 @@ def test_megahit_memory_is_kept_within_the_runs_total(tmp_path, reads_dir, ref_d
     assert within_16_gb == 16000
 
 
+def test_metagenomics_normalize_is_a_general_option_with_its_own_section():
+    concise = workflow_parser("metagenomics").format_help()
+    detailed = workflow_parser("metagenomics", show_fine=True).format_help()
+    general = concise[concise.index("General Parameters"):]
+    assert "--normalize " in general and "--normalize-target-depth" not in concise
+    section = detailed[detailed.index("Normalization Parameters"):detailed.index("Taxonomic-assignment Parameters")]
+    for flag in ("--normalize-target-depth", "--normalize-memory", "--normalize-max-memory"):
+        assert flag in section
+    # the same normalization settings as bit assemble's
+    from bit.cli.assemble import build_parser
+    assemble = {a.dest for a in build_parser(show_fine=True)._actions if a.dest.startswith("normalize")}
+    assert assemble == {p.name for p in wf.load_workflow("metagenomics").params if p.name.startswith("normalize")}
+
+
+def _metagenomics_dry_run(tmp_path, reads_dir, ref_dbs, out_name, given=None, config_pairs=None):
+    workflow = wf.load_workflow("metagenomics")
+    settings = wf.resolve_settings(workflow.params, {"reads_dir": str(reads_dir), "ref_dbs_dir": str(ref_dbs), **(given or {})})
+    out = tmp_path / out_name
+    out.mkdir()
+    wf.write_config(workflow, settings, out / "config.yaml")
+    return build_snakemake_cmd(workflow.directory / "Snakefile", out, 2, dry_run=True, config_pairs=config_pairs,
+                               extra_args=["-p"])
+
+
+def _jobs(output):
+    """ each job a dry run lists: (rule, its input line, its resources line, its shell command) """
+    jobs, job = [], None
+    for line in output.splitlines():
+        found = re.match(r"(?:local)?rule (\S+):$", line.strip())
+        if found:
+            job = {"rule": found.group(1), "input": "", "resources": "", "shell": ""}
+            jobs.append(job)
+        elif job and line.strip().startswith(("input:", "resources:")):
+            job[line.strip().split(":")[0]] = line
+        elif job and "bit normalize-reads" in line:
+            job["shell"] = " ".join(line.split())
+    return jobs
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+def test_metagenomics_normalize_feeds_only_the_assembly(tmp_path, reads_dir, ref_dbs):
+    plain, normalized, given, overlarge = dry_runs(
+        _metagenomics_dry_run(tmp_path, reads_dir, ref_dbs, "plain", config_pairs=["memory_total_mb=64000"]),
+        _metagenomics_dry_run(tmp_path, reads_dir, ref_dbs, "normalized", {"normalize": True, "normalize_target_depth": 80},
+                              config_pairs=["memory_total_mb=64000"]),
+        _metagenomics_dry_run(tmp_path, reads_dir, ref_dbs, "given", {"normalize": True, "normalize_memory": 10}),
+        _metagenomics_dry_run(tmp_path, reads_dir, ref_dbs, "cluster", {"normalize": True}))
+    for result in (plain, normalized, given, overlarge):
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    assert "normalize_reads" not in {j["rule"] for j in _jobs(plain.stdout)}
+    jobs = _jobs(normalized.stdout)
+    norm = [j for j in jobs if j["rule"] == "normalize_reads"]
+    assert len(norm) == 2
+    assemble = [j for j in jobs if j["rule"] == "assemble"]
+    assert all("normalized-reads/" in j["input"] and "filtered-reads/" not in j["input"] for j in assemble)
+    mapping = [j for j in jobs if j["rule"] == "mapping"]
+    assert mapping and all("filtered-reads/" in j["input"] and "normalized-reads/" not in j["input"] for j in mapping)
+
+    # without memory settings: 90% of the run's 64 GB, less the overhead, for each sample (one at a time with 2 cores)
+    s1 = next(j for j in norm if "s1_R1" in j["input"])
+    assert "-i filtered-reads/s1_R1_filtered.fastq.gz -I filtered-reads/s1_R2_filtered.fastq.gz" in s1["shell"]
+    assert "-o normalized-reads/ -O s1- " in s1["shell"] and "-d 80" in s1["shell"] and "--max-memory 52.71" in s1["shell"]
+    assert "mem_mb=57600" in s1["resources"]
+
+    g = next(j for j in _jobs(given.stdout) if j["rule"] == "normalize_reads")
+    assert "--memory 10 " in g["shell"] + " " and "-d " not in g["shell"] and "mem_mb=11738" in g["resources"]
+    # with no run memory known (jobs going to a cluster): the assembly's memory request
+    c = next(j for j in _jobs(overlarge.stdout) if j["rule"] == "normalize_reads")
+    assert "mem_mb=32000" in c["resources"] and "--max-memory 28.87" in c["shell"]
+
+
+@pytest.mark.full
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not available")
+@pytest.mark.parametrize("given, said", [
+    ({"normalize_target_depth": 80}, "--normalize-target-depth only applies with --normalize"),
+    ({"normalize": True, "normalize_memory": 0.0}, "--normalize-memory must be greater than 0"),
+    ({"normalize": True, "normalize_memory": 8.0, "normalize_max_memory": 16.0}, "they can't both be specified"),
+])
+def test_metagenomics_normalize_settings_are_checked(tmp_path, reads_dir, ref_dbs, given, said):
+    result, = dry_runs(_metagenomics_dry_run(tmp_path, reads_dir, ref_dbs, "out", given))
+    assert result.returncode != 0 and said in " ".join((result.stdout + result.stderr).split())
+
+
 def test_a_workflow_stopping_over_its_inputs_says_only_why(tmp_path, monkeypatch, capfd):
     # exit_with_message (rules/common.smk) in a Snakefile: its message and one "Exiting for now :(", nothing from bit
     # about snakemake failing

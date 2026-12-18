@@ -16,6 +16,9 @@
 
 ## v2.16.2 (NOT YET RELEASED)
 
+### Added
+- `bit run-wf metagenomics --normalize` normalizes read depth with `bit normalize-reads` before assembly (see `-H` detailed help for tunable parameters)
+
 ### Changed
 - `bit filter-foldbacks --hifi`
   - folds at suspected inverted repeats in the genome itself are now left whole instead of being treated as an artifactual foldback and cut

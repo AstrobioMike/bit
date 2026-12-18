@@ -127,6 +127,8 @@ The read files are found in the reads directory the same way `bit assemble` find
 
 `--binning-only` goes from read QC and assembly straight to binning and MAG recovery: no gene calls, KO annotation, contig and gene taxonomy, combined coverage tables, or KEGG-Decoder (so it needs only the CheckM2 and GTDB-Tk references). The binning and MAG steps are the same as [magrec](#magrec)'s, which starts from assemblies made already.
 
+`--normalize` normalizes each sample's filtered reads with `bit normalize-reads` before assembly, as `bit assemble --normalize` does (its settings are under "Normalization Parameters" in the detailed help, `-H`). Only the assembly uses the normalized reads. Read mapping, coverages and binning use all of the filtered reads pre-normalization.
+
 ### Outputs
 
 - **`fastqc-outputs/`**

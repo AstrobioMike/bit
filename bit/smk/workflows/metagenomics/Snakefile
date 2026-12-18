@@ -13,6 +13,7 @@
 # this directory after editing config.yaml, e.g.:
 #   snakemake --software-deployment-method conda --conda-prefix ${CONDA_PREFIX}/envs --cores 16 -p
 
+import math
 import os
 import re
 import sys
@@ -41,6 +42,17 @@ do_binning = not config["skip_binning"]
 annotating = not config["binning_only"]
 if config["binning_only"] and config["skip_binning"]:
     exit_with_message("--binning-only and --skip-binning can't both be given")
+# --normalize: each sample's filtered reads are normalized (bit normalize-reads) for its assembly; the read mapping,
+# coverages and binning still use all of the filtered reads
+normalizing = config.get("normalize", False)
+for setting in ("normalize_target_depth", "normalize_memory", "normalize_max_memory"):
+    if config.get(setting) is not None and not normalizing:
+        exit_with_message(f"--{setting.replace('_', '-')} only applies with --normalize.")
+    if config.get(setting) is not None and config[setting] <= 0:
+        exit_with_message(f"--{setting.replace('_', '-')} must be greater than 0.")
+if config.get("normalize_memory") is not None and config.get("normalize_max_memory") is not None:
+    exit_with_message("--normalize-memory explicitly sets the memory to be used, while --normalize-max-memory caps the "
+                      "size estimated from the input; they can't both be specified.")
 # a "-" joins the prefix to the output names unless it already ends in "-" or "_"
 prefix = config["output_prefix"]
 if prefix and not prefix.endswith(("-", "_")):
@@ -57,6 +69,9 @@ fastqc_out_dir = outputs_dir + "fastqc-outputs/"
 raw_fastqc_dir = fastqc_out_dir + "raw-fastqc/"
 filtered_fastqc_dir = fastqc_out_dir + "filtered-fastqc/"
 filtered_reads_dir = outputs_dir + "filtered-reads/"
+normalized_reads_dir = outputs_dir + "normalized-reads/"
+# (bit normalize-reads names its outputs after the prefix given, the sample ID, joined with a "-")
+normalized_suffixes = ["-normalized_R1.fastq.gz", "-normalized_R2.fastq.gz"] if paired_end else ["-normalized.fastq.gz"]
 assemblies_dir = outputs_dir + "assemblies/"
 genes_dir = outputs_dir + "predicted-genes/"
 annotations_and_tax_dir = outputs_dir + "annotations-and-taxonomy/"
@@ -536,7 +551,8 @@ rule assemble:
     conda:
         env("megahit.yaml")
     input:
-        reads = [filtered_reads_dir + "{ID}" + suffix for suffix in filtered_suffixes]
+        reads = [(normalized_reads_dir if normalizing else filtered_reads_dir) + "{ID}" + suffix
+                 for suffix in (normalized_suffixes if normalizing else filtered_suffixes)]
     params:
         megahit_out_dir = assemblies_dir + "{ID}-megahit-out",
         reads_args = lambda wildcards, input: "-1 " + input.reads[0] + " -2 " + input.reads[1] if paired_end else "-r " + input.reads[0],
@@ -572,6 +588,59 @@ rule assemble:
 
         rm -rf {params.megahit_out_dir}
         """
+
+
+# what each sample's normalizing is held to besides the sketch and the sets of read hashes that its --memory or
+# --max-memory cover (the reads being judged and written, python itself)
+NORMALIZE_OVERHEAD_MB = 1000
+
+
+def normalize_gb():
+    """
+    The memory (in GB as `bit normalize-reads` takes it, 2^30 bytes) each sample's normalizing is given: --normalize-memory
+    or --normalize-max-memory, or else, as `bit assemble --normalize` does it, a share of the run's memory (memory_total_mb,
+    set by `bit run-wf` from --memory or the machine) split between the samples that can be normalized at the same time;
+    when the jobs go to a cluster (no memory_total_mb), the assembly's memory (megahit_mem)
+    """
+    from bit.modules.normalize_reads import MEMORY_SHARE
+    given = config.get("normalize_memory") or config.get("normalize_max_memory")
+    if given:
+        return given
+    total = config.get("memory_total_mb")
+    if total:
+        at_once = max(1, min(int(workflow.cores or 1) // int(config["threads"] or 1), len(sample_ID_list)))
+        mb = MEMORY_SHARE * total / at_once - NORMALIZE_OVERHEAD_MB
+    else:
+        mb = config["megahit_mem"] - NORMALIZE_OVERHEAD_MB
+    return max(mb, 1000) * 1e6 / 2**30
+
+
+if normalizing:
+    rule normalize_reads:
+        # (run with the bit running the workflow)
+        input:
+            reads = [filtered_reads_dir + "{ID}" + suffix for suffix in filtered_suffixes]
+        output:
+            reads = [normalized_reads_dir + "{ID}" + suffix for suffix in normalized_suffixes]
+        params:
+            out_dir = normalized_reads_dir,
+            reads_args = lambda wildcards, input: ("-i " + input.reads[0] + " -I " + input.reads[1]) if paired_end else ("-i " + input.reads[0]),
+            target_depth = "" if config.get("normalize_target_depth") is None else f"-d {config['normalize_target_depth']}",
+            memory_arg = ("--memory " if config.get("normalize_memory") else "--max-memory ") + f"{round(normalize_gb(), 2):g}"
+        threads:
+            config["threads"]
+        resources:
+            cpus = config["threads"],
+            mem_mb = math.ceil(round(normalize_gb() * 2**30 / 1e6, 3)) + NORMALIZE_OVERHEAD_MB
+        log:
+            logs_dir + "{ID}-normalize-reads.log"
+        benchmark:
+            benchmarks_dir + "normalize_reads-{ID}-benchmarks.tsv"
+        shell:
+            """
+            bit normalize-reads {params.reads_args} -o {params.out_dir} -O {wildcards.ID}- -t {threads} \
+                                {params.target_depth} {params.memory_arg} -F > {log} 2>&1
+            """
 
 
 # quality trimming/filtering:

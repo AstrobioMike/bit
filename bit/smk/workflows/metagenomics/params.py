@@ -2,6 +2,7 @@ from bit.modules.workflows import Param, RUN_GROUP
 from bit.smk.workflows.classify_seqs.params import labelling_params
 from bit.modules.ref_dbs import REF_DBS_DIR_HELP
 from bit.smk.workflows.magrec.params import binning_params, binning_ref_dbs
+from bit.modules.normalize_reads import TARGET_DEPTH
 
 DESCRIPTION = """
     This is an assembly-based metagenomics workflow for short-read Illumina data. It does quality
@@ -54,6 +55,7 @@ SHARED_FILES = (
 
 REQ = "Required Parameters"
 GEN = "General Parameters"
+NORM = "Normalization Parameters"
 TAX = "Taxonomic-assignment Parameters"
 MAG = "Binning and MAG Parameters"
 
@@ -75,11 +77,24 @@ PARAMS = [
           help="Don't do binning and MAG recovery"),
     Param("binning_only", False, kind="flag", group=GEN, main=True,
           help="Only QC, assembly, and binning and MAG recovery (for starting from assemblies already made, see `bit run-wf magrec`)"),
+    Param("normalize", False, kind="flag", group=GEN, main=True,
+          help="Normalize read depth before assembly (uses `bit normalize-reads`; read mapping, coverages and binning "
+               "still use all the filtered reads)"),
     Param("output_prefix", "", group=GEN, metavar="<STR>",
           help="Prefix added to the names of the combined output files (a '-' is automatically added unless it ends in '-' or '_')"),
 
     Param("swift_1s", False, kind="flag", group=GEN,
           help="The libraries were prepared with the Swift 1S kit (its adaptase tails are trimmed off)"),
+
+    Param("normalize_target_depth", None, type=int, group=NORM, metavar="<INT>",
+          help=f"Read depth to normalize to (default: {TARGET_DEPTH})"),
+    Param("normalize_memory", None, type=float, group=NORM, metavar="<FLOAT>",
+          help="With --normalize: memory (in GB) for normalizing each sample, passed to `bit normalize-reads --memory` "
+               "(default: sized from the input; cannot be combined with --normalize-max-memory)"),
+    Param("normalize_max_memory", None, type=float, group=NORM, metavar="<FLOAT>",
+          help="With --normalize: the maximum memory (in GB) for normalizing each sample, passed to `bit normalize-reads "
+               "--max-memory` (default: 90% of the run's memory, from --memory or this machine's, split between the "
+               "samples that can be normalized at the same time; when the jobs go to a cluster, --megahit-mem)"),
 
 
     *labelling_params(TAX, RUN_GROUP, "only used when GTDB-Tk isn't available"),
