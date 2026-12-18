@@ -8,6 +8,8 @@
 
 # bit: a multipurpose collection of bioinformatics tools
 
+**Documentation lives at [astrobiomike.org/bit](https://astrobiomike.org/bit/)**, including what each [program](https://astrobiomike.org/bit/programs/) does with examples and parameters, and the [workflows](https://astrobiomike.org/bit/workflows/).
+
 * [**Overview**](#overview)
   * [**Programs**](#programs)
     * [NCBI/GTDB-related](#ncbigtdb-related)
@@ -24,9 +26,9 @@
     * [iToL helpers](#itol-helpers)
     * [bit-data management](#bit-data-management)
   * [**Workflows**](#workflows)
-    * [Metagenomics](workflows#metagenomics)
-    * [MAG recovery](workflows#magrec)
-    * [Amplicon](workflows#amplicon)
+    * [Metagenomics](https://astrobiomike.org/bit/workflows/#metagenomics)
+    * [MAG recovery](https://astrobiomike.org/bit/workflows/#magrec)
+    * [Amplicon](https://astrobiomike.org/bit/workflows/#amplicon)
 * [**Conda install**](#conda-install)
 * [**Citation info**](#citation-info)
 * [**Shameless plug**](#shameless-plug)
@@ -52,7 +54,7 @@ conda activate bit
 
 ### Programs
 
-You can see an overview of available programs like below by running `bit` by itself at the command line once it's installed. All commands have regular help menus, some have detailed ones accessible by adding `-H`.
+You can see an overview of available programs like below by running `bit` by itself at the command line once it's installed. All commands have regular help menus, some have detailed ones accessible by adding `-H`. Each is documented, with examples and all of its parameters, on the [Programs page](https://astrobiomike.org/bit/programs/) of the docs.
 
 #### NCBI/GTDB-related
 
@@ -232,11 +234,11 @@ Larger [snakemake](https://snakemake.github.io/) workflows packaged with _bit_ a
 
 | Workflow | Run with | Purpose |
 | ------- | ------- | ------- |
-| [metagenomics](workflows#metagenomics) | `bit run-wf metagenomics` | processes short-read metagenomics data via assembly through to merged taxonomy and KO coverage tables, and recovers and characterizes MAGs |
-| [magrec](workflows#magrec) | `bit run-wf magrec` | recovers and characterizes MAGs from reads and already-generated assemblies (per-sample assemblies or a co-assembly) |
-| [amplicon](workflows#amplicon) | `bit run-wf amplicon` | processes short-read amplicon data through to ASVs, a count table, and a taxonomy table largely with dada2 |
+| [metagenomics](https://astrobiomike.org/bit/workflows/#metagenomics) | `bit run-wf metagenomics` | processes short-read metagenomics data via assembly through to merged taxonomy and KO coverage tables, and recovers and characterizes MAGs |
+| [magrec](https://astrobiomike.org/bit/workflows/#magrec) | `bit run-wf magrec` | recovers and characterizes MAGs from reads and already-generated assemblies (per-sample assemblies or a co-assembly) |
+| [amplicon](https://astrobiomike.org/bit/workflows/#amplicon) | `bit run-wf amplicon` | processes short-read amplicon data through to ASVs, a count table, and a taxonomy table largely with dada2 |
 
-Each has a concise help menu (`-h`) and a detailed one listing every setting (`-H`). See the [workflows page](workflows) for usage details, outputs, and how to save a copy of a workflow to modify.
+Each has a concise help menu (`-h`) and a detailed one listing every setting (`-H`). See the [workflows page](https://astrobiomike.org/bit/workflows/) for usage details, outputs, and how to save a copy of a workflow to modify.
 
 ---
 

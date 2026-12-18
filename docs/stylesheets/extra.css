@@ -1,0 +1,64 @@
+/* bit docs palette, taken from the colors of bit's own help menus: the cyan of the program
+   names, the orange of the section headings, and the green of the version/sign-off.
+   mkdocs.yml sets primary/accent to "custom" so these take effect. */
+
+:root {
+  --bit-cyan: #0e7c97;
+  --bit-cyan-dark: #0a5f75;
+  --bit-cyan-light: #5fc3da;
+  --bit-orange: #d9730d;
+  --bit-green: #2e9e5b;
+  --bit-slate: #37474f;
+  --bit-panel: #eef6f8;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: var(--bit-cyan);
+  --md-primary-fg-color--light: var(--bit-cyan-light);
+  --md-primary-fg-color--dark: var(--bit-cyan-dark);
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: var(--bit-orange);
+  --md-accent-fg-color--transparent: rgba(217, 115, 13, 0.1);
+  --md-typeset-a-color: var(--bit-cyan-dark);
+  --md-code-bg-color: var(--bit-panel);
+  --md-typeset-kbd-color: var(--bit-panel);
+  --md-footer-bg-color: var(--bit-slate);
+  --md-footer-bg-color--dark: #263238;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--bit-cyan-dark);
+  --md-primary-fg-color--light: var(--bit-cyan);
+  --md-primary-fg-color--dark: #074757;
+  --md-accent-fg-color: #f0a04b;
+  --md-accent-fg-color--transparent: rgba(240, 160, 75, 0.15);
+  --md-typeset-a-color: var(--bit-cyan-light);
+  --md-default-bg-color: #1a2327;
+  --md-default-fg-color: hsla(195, 25%, 92%, 0.87);
+  --md-code-bg-color: #222e33;
+  --md-footer-bg-color: #131a1d;
+  --md-footer-bg-color--dark: #0e1416;
+}
+
+/* blockquotes, which the pages use for notes */
+.md-typeset blockquote {
+  border-left-color: var(--bit-cyan-light);
+}
+
+/* tables: cyan header text on the panel tint */
+.md-typeset table:not([class]) th {
+  background-color: var(--bit-panel);
+  color: var(--bit-cyan-dark);
+}
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) th {
+  background-color: #222e33;
+  color: var(--bit-cyan-light);
+}
+
+/* parameter tables on the Programs page: keep the flag column from wrapping mid-flag */
+.md-typeset table:not([class]) td:first-child code {
+  white-space: nowrap;
+}
+
+/* figures */
+.bit-figure { display: block; margin: 1.5rem auto; border-radius: 0.6rem; }

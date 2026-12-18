@@ -1,0 +1,75 @@
+# Builds the docs site (docs/build-site.sh, Zensical) and publishes it with GitHub Pages at
+# https://astrobiomike.org/bit/ (the user site's custom domain carries over to project sites,
+# so this is the same page as https://astrobiomike.github.io/bit/).
+# Needs Settings > Pages > Source: "GitHub Actions".
+#
+# The site follows releases, not master, so it never describes what isn't installable yet. It runs:
+#   - when a version release (tag starting with "v", not a pre-release) is published, built from
+#     that tag; releases with other tags (e.g. data-only ones) are skipped
+#   - by hand from the Actions tab, built from the newest v* tag, or from the tag or branch typed
+#     into "ref" (e.g. a branch off the latest tag carrying a docs fix)
+# A release build deploys from a tag, so the github-pages environment
+# (Settings > Environments > github-pages) needs a deployment rule allowing tags matching "v*".
+name: docs
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag or branch to build (blank: the newest v* release tag)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check out the docs to build
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          if [ "$EVENT" = "release" ]; then
+              ref="$RELEASE_TAG"
+          elif [ -n "$INPUT_REF" ]; then
+              ref="$INPUT_REF"
+          else
+              ref=$(git tag -l 'v*' --sort=-v:refname | head -n 1)
+          fi
+          if [ -z "$ref" ]; then
+              echo "No v* release tag found to build from." >&2
+              exit 1
+          fi
+          git checkout -q "$ref" 2>/dev/null || git checkout -q "origin/$ref"
+          echo "Building the docs from $ref ($(git rev-parse --short HEAD))"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install zensical
+      - run: bash docs/build-site.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

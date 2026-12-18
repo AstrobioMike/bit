@@ -57,3 +57,9 @@ jobs:
     - name: Run pytest
       # (--all: the tests marked full too, e.g. the real assembly, skipped in a plain local run)
       run: conda run -n bit pytest --all
+
+    - name: Check the docs' parameter tables match the help menus
+      # docs/programs.md's tables are written from the parsers by docs/update-program-params.py;
+      # this fails if a help menu changed without that being rerun (they don't differ by platform)
+      if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+      run: conda run -n bit python docs/update-program-params.py --check

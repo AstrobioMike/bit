@@ -1,0 +1,51 @@
+# Docs site config (Zensical, classic variant: the Material for MkDocs look). Built by
+# docs/build-site.sh from a staging copy of docs/*.md; published to https://astrobiomike.org/bit/
+# by .github/workflows/docs.yml. The palette is in docs/stylesheets/extra.css
+site_name: bit
+site_description: A multipurpose collection of bioinformatics tools
+site_url: https://astrobiomike.org/bit/
+repo_url: https://github.com/AstrobioMike/bit
+repo_name: AstrobioMike/bit
+docs_dir: .site-src
+site_dir: site
+theme:
+  name: material
+  variant: classic
+  icon:
+    logo: material/toolbox
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: {icon: material/weather-sunny, name: Light mode}
+extra_css:
+  - stylesheets/extra.css
+markdown_extensions:
+  - admonition
+  - tables
+  - attr_list
+  - md_in_html
+  - toc: {permalink: true}
+  - pymdownx.superfences
+  - pymdownx.details
+plugins:
+  - search
+nav:
+  - Home: index.md
+  - Installation: installation.md
+  - Programs: programs.md
+  - Workflows: workflows.md
+  - Changelog: https://github.com/AstrobioMike/bit/blob/master/CHANGELOG.md

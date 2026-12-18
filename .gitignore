@@ -9,3 +9,8 @@ rust/target/
 THIRDPARTY.yml
 *.so
 .vscode
+
+# docs site build (docs/build-site.sh)
+.site-src/
+site/
+site-offline/

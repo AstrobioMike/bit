@@ -18,6 +18,7 @@
 
 ### Added
 - `bit run-wf metagenomics --normalize` normalizes read depth with `bit normalize-reads` before assembly (see `-H` detailed help for tunable parameters)
+- a docs site at [astrobiomike.org/bit](https://astrobiomike.org/bit/), with a page documenting each program (examples, outputs, and all parameters) and the workflows page (which moved there from `workflows/README.md`)
 
 ### Changed
 - `bit filter-foldbacks --hifi`
