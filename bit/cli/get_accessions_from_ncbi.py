@@ -53,7 +53,7 @@ def build_parser(parent_subparsers=None):
         action="append",
         choices=list(ASSEMBLY_LEVELS),
         default=None,
-        help=("Only include genomes (from `-w`) at this assembly level. "
+        help=("Only include genomes (from `-t`) at this assembly level. "
                "Can be provided multiple times."),
     )
 

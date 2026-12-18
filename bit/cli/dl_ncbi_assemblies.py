@@ -155,7 +155,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
         "--dry-run",
         action="store_true",
         help=wrap_help("Run the selection (based on `-t`), but just report how many genomes would be "
-                       "would be downloaded"),
+                       "downloaded"),
     )
 
     ## general ##
@@ -196,7 +196,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
         "--add-gtdb-tax",
         dest="add_gtdb_tax",
         action="store_true",
-        help=wrap_help("Add GTDB taxonomy info to the output table of downlaoded assemblies"),
+        help=wrap_help("Add GTDB taxonomy info to the output table of downloaded assemblies"),
     )
 
     add_help(optional, detailed=wrap_help("Show detailed help, including additional taxon-selection parameters"))

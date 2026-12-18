@@ -198,7 +198,7 @@ def _add_fine_tuning_arguments(target, hidden=False):
         "--no-end-overlaps",
         action="store_true",
         help=h("Add this flag to only count reads that are holding a sequence in full or are fully lying within the searched sequence. " \
-               "Without adding this flag, a read whose end overlaps an end of a searched sequence by at least {MIN_END_OVERLAP} bases counts "
+               f"Without adding this flag, a read whose end overlaps an end of a searched sequence by at least {MIN_END_OVERLAP} bases counts "
                "too (e.g, a read holding just the start or end of a long sequence)"),
     )
 

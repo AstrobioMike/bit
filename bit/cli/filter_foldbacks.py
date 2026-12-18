@@ -15,8 +15,8 @@ from bit.modules.filter_foldbacks import (KMER_SIZE,
 def build_parser(parent_subparsers=None, show_fine=False):
 
     desc = """
-        This program removes fold-back artifacts of PTA/MDA in short Illumina reads (default) or long reads
-        (--hifi)). Run with `-H` to see the detailed help menu, including how the
+        This program removes fold-back artifacts of PTA (and MDA) in short Illumina reads (default) or high-quality long reads
+        (--hifi). Run with `-H` to see the detailed help menu, including how the
         program works and fine-tuning parameters.
         """
 

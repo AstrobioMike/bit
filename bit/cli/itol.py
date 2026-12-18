@@ -6,7 +6,7 @@ from bit.cli.common import CustomRichHelpFormatter, add_help, add_version_arg
 def build_parser(parent_subparsers=None):
 
     desc = """
-        This program helps generate various Interacitve Tree of Life (iToL) files that can be dropped onto a
+        This program helps generate various Interactive Tree of Life (iToL) files that can be dropped onto a
         tree on the website for visualization/annotation. See itol.embl.de/help.cgi for information on the different types.
         """
 
@@ -140,7 +140,7 @@ def build_parser(parent_subparsers=None):
     binary_optional.add_argument(
         "-s",
         "--shape",
-        help='Shape to add (default: "square)',
+        help='Shape to add (default: "square")',
         choices=["square", "circle", "star", "rtriangle", "ltriangle", "check"],
         default="square"
     )

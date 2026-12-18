@@ -449,7 +449,7 @@ def build_parser(parent_subparsers=None):
     ############################################
     modify_headers_desc = """
         This subcommand facilitates modifying or renaming headers in a fasta. You can specify a string to be the same
-        for all headers (and a number will be appened to keep them unique), or give a prefix or suffix to be added to existing headers.
+        for all headers (and a number will be appended to keep them unique), or give a prefix or suffix to be added to existing headers.
         """
 
     modify_headers_parser = subparsers.add_parser(

@@ -214,7 +214,7 @@ def build_parser(parent_subparsers=None, show_fine=False):
         metavar="<FLOAT>",
         type=float,
         default=None, # 0.05 set later
-        help=(wrap_help("Upper bound for 'varied' mutationmode (default: 0.05)"))
+        help=(wrap_help("Upper bound for 'varied' mutation mode (default: 0.05)"))
     )
 
     mutation.add_argument(

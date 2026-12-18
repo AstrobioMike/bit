@@ -205,9 +205,9 @@ Subcommand | Purpose |
 ##### Program: `bit itol`
 | Subcommand | Purpose |
 | ---------- | ------- |
+| `style` | generate a branch/label style dataset file |
 | `binary-dataset` | generate a binary dataset annotation file |
 | `colorstrip` | generate a color strip annotation file |
-| `map` | generate a mapping/connection file |
 | `text-dataset` | generate a text label dataset file |
 
 ---

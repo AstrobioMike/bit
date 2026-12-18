@@ -9,7 +9,7 @@ def build_parser(parent_subparsers=None):
 
     desc = """
         This program has utilities for working with tabular data. See subcommand-specific
-        help menus for more info..
+        help menus for more info.
         """
 
     if parent_subparsers is not None:

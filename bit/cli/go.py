@@ -7,7 +7,7 @@ from bit.cli.common import CustomRichHelpFormatter, add_help, add_version_arg
 def build_parser(parent_subparsers=None):
 
     desc = """
-        This program has helpers for working Gene Ontology (GO) annotations. See subcommand-specific
+        This program has helpers for working with Gene Ontology (GO) annotations. See subcommand-specific
         help menus for more info.
         """
 
@@ -96,7 +96,7 @@ def build_parser(parent_subparsers=None):
 
     ### subcommand cli for summarizing GO annotations ###
     summarize_annotations_desc = """
-        This subcommand takes an GO-annotations tab-delimited file. By default, it returns one
+        This subcommand takes a GO-annotations tab-delimited file. By default, it returns one
         tab-delimited summary table with counts and percentages for each GO term. If the `--by-namespace` \
         flag is added, it will also return separate summaries for each GO namespace.
         """
@@ -126,7 +126,7 @@ def build_parser(parent_subparsers=None):
     )
     summarize_annotations_optional.add_argument(
         "--keep-zeros",
-        help="By default the program will remove any rows with for GO terms with 0 counts to them. Add this flag to keep them.",
+        help="By default the program will remove any rows for GO terms with 0 counts. Add this flag to keep them.",
         action="store_true"
     )
 
@@ -198,7 +198,7 @@ def build_parser(parent_subparsers=None):
     slim_terms_desc = """
         This subcommand wraps the goatools `map_to_slim.py` program (github.com/tanghaibao/Goatools#map-go-terms-to-goslim-terms).
         See there for more details, and if you use it in your work, be sure to properly cite them :)
-        https://www.nature.com/articles/s41598-018-28948-z. It is included here to streamline integration with
+        https://www.nature.com/articles/s41598-018-28948-z. It is included here to streamline integration
         with the GO databases stored with `bit` and programs like `bit go summarize-annotations`.
         """
 
