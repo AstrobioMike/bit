@@ -32,7 +32,8 @@ def build_parser(parent_subparsers=None, show_fine=False):
         the k-mer counts, and then using the reads that hold them. (4) These full sequences (allowing up to --max-diff
         edits per base) are counted across all reads, along with where they start in the reads, how often
         they're reverse-complemented, and which searched sequences may hold other sequences (e.g., primer dimers).
-        Each is reported in the orientation it's most often in, in the read file it's most common in.
+        Each is reported in the orientation it's most often in, in the read file it's most common in (its
+        reverse complement is in the last column of the output table).
         Any sequences given with --seqs-to-count are counted in pass 4 too, and always reported (in the
         orientation given), with found sequences that are just variants of them left out of the outputs to avoid
         the redundancy. Passes 1-3 use up to --max-reads-for-discovery reads per file, while pass 4 always uses all reads.

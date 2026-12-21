@@ -12,6 +12,7 @@ from bit.modules.find_overrep import (BUILTIN_ADAPTERS,
                                       seq_to_code,
                                       code_to_seq,
                                       revcomp,
+                                      revcomp_iupac,
                                       not_error_variants,
                                       trim_read,
                                       extend_by_reads,
@@ -325,7 +326,7 @@ def test_no_discovery(reads, tmp_path):
     done = run_cli_here(base + ["-s", str(fa)])
     assert "pass 1 of 4" not in done.stdout and "Counting the 2 given sequence(s)" in done.stdout
     rows = [line.split("\t") for line in open(out / "overrep-seqs.tsv").read().splitlines()[1:]]
-    assert [(r[0], r[-1]) for r in rows] == [("p2", "given"), ("absent", "given")]
+    assert [(r[0], r[-2]) for r in rows] == [("p2", "given"), ("absent", "given")]
     refused = run_cli_here(base, check=False)
     assert refused.returncode != 0 and "--seqs-to-count" in refused.stderr
 
@@ -581,8 +582,10 @@ def test_seqs_to_count_outputs_and_cli(reads, tmp_path):
     run_cli_here(["bit", "find-overrep-seqs", "-i", str(reads[0]), "-I", str(reads[1]), "-s", str(fa), "-o", str(out)])
     rows = [line.split("\t") for line in open(out / "overrep-seqs.tsv").read().splitlines()]
     header, rows = rows[0], rows[1:]
-    assert header[-1] == "source"
-    assert [(r[0], r[-1]) for r in rows] == [("p2", "given"), ("absent", "given"),
+    assert header[-2:] == ["source", "reverse_complemented_seq"]
+    assert all(r[-1] == revcomp(r[header.index("sequence")]) for r in rows)
+    assert revcomp_iupac("GTGYCAGCMGCCGCGGTAA") == "TTACCGCGGCKGCTGRCAC"
+    assert [(r[0], r[-2]) for r in rows] == [("p2", "given"), ("absent", "given"),
                                              ("overrep_1", "found"), ("overrep_2", "found")]
     assert rows[1][header.index("R1_reads")] == "0"
     assert rows[1][header.index("R1_pct_of_reads")] == "0.000"

@@ -770,7 +770,7 @@ The reads are gone through four times:
 3. The seed k-mers are extended into full sequences, first from the k-mer counts, and then using the reads that hold them.
 4. The full sequences (allowing up to `--max-diff` edits per base) are counted across all reads, along with where they start in the reads, how often they're reverse-complemented, and which searched sequences may hold other sequences (e.g., primer dimers).
 
-Each sequence is reported in the orientation it's most often in, in the read file it's most common in. Any sequences given with `--seqs-to-count` are counted in pass 4 too, and always reported (in the orientation given), with found sequences that are just variants of them left out to avoid the redundancy. Passes 1-3 use up to `--max-reads-for-discovery` reads per file, while pass 4 always uses all reads. With `--no-discovery`, passes 1-3 are skipped.
+Each sequence is reported in the orientation it's most often in, in the read file it's most common in (its reverse complement is in the last column of the output table). Any sequences given with `--seqs-to-count` are counted in pass 4 too, and always reported (in the orientation given), with found sequences that are just variants of them left out to avoid the redundancy. Passes 1-3 use up to `--max-reads-for-discovery` reads per file, while pass 4 always uses all reads. With `--no-discovery`, passes 1-3 are skipped.
 
 **Outputs** (in `overrep-seqs/` by default): `overrep-seqs.tsv` and `overrep-seqs.fasta`, where the sequences start in the reads (`start-positions.tsv`), the adapters identified (`identified-adapters.tsv`), and a `summary.txt`.
 

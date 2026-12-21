@@ -14,6 +14,14 @@
 
 -->
 
+## v2.17.0 (NOT YET RELEASED)
+
+### Added
+- `bit find-overrep-seqs`
+  - the output table now ends with a `reverse_complemented_seq` column, holding the reverse complement of each reported sequence
+
+---
+
 ## v2.16.2 (18-Dec-2026)
 
 ### Added

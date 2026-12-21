@@ -132,6 +132,14 @@ def revcomp(seq):
     return seq.translate(_COMP)[::-1]
 
 
+# for writing out given sequences, which can hold degenerate bases
+_IUPAC_COMP = str.maketrans("ACGTURYSWKMBDHVNacgturyswkmbdhvn", "TGCAAYRSWMKVHDBNtgcaayrswmkvhdbn")
+
+
+def revcomp_iupac(seq):
+    return seq.translate(_IUPAC_COMP)[::-1]
+
+
 ### k-mer encoding ###
 
 def encode(seqs):
@@ -991,7 +999,7 @@ def write_outputs(result, output_dir, output_prefix=""):
                    f"{pre}mean_edits", f"{pre}top_start", f"{pre}pct_at_top_start"]
     if pairs:
         header += ["either_read", "either_read_pct", "both_reads", "both_reads_pct"]
-    header += ["low_complexity", "contains", "source"]
+    header += ["low_complexity", "contains", "source", "reverse_complemented_seq"]
 
     with open(paths["seqs"], "w") as out, open(paths["fasta"], "w") as fa:
         out.write("\t".join(header) + "\n")
@@ -1012,7 +1020,7 @@ def write_outputs(result, output_dir, output_prefix=""):
                         str(pairs["pairs_both"][i]), _pct(pairs["pairs_both"][i], pairs["pairs"])]
             row += ["yes" if f["low_complexity"] else "no",
                     ",".join(g["id"] for g in f["contains"] if g["id"]) or "none",
-                    "given" if f["given"] else "found"]
+                    "given" if f["given"] else "found", revcomp_iupac(f["insert"])]
             out.write("\t".join(row) + "\n")
             fa.write(f">{f['id']}\n{f['insert']}\n")
 
