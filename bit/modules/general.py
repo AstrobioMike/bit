@@ -515,7 +515,10 @@ def spinner(in_progress_msg, complete_msg, indent="    "): # pragma: no cover
             time_str = f"(took ~{mins} min and {secs} sec)"
         else:
             time_str = ""
-        sys.stderr.write(f"\r{indent}✔ {complete_msg}{time_str}          \n")
+        # (padded to cover what's left of the in-progress message when that's the longer one)
+        done_msg = f"{complete_msg}{time_str}"
+        pad = " " * (max(0, len(in_progress_msg) - len(done_msg)) + 10)
+        sys.stderr.write(f"\r{indent}✔ {done_msg}{pad}\n")
         sys.stderr.flush()
         time.sleep(0.1)
 
