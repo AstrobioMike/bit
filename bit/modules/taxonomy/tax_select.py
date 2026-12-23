@@ -20,7 +20,7 @@ class SourceSpec:
 
     def __init__(self, name, acc_col, rep_filter, quality_cols,
                  ref_col, default_reps_only, level_col=None, contig_col=None,
-                 size_col=None, size_fallback_col=None):
+                 size_col=None, size_fallback_col=None, type_col=None):
         self.name = name
         self.acc_col = acc_col
         self.rep_filter = rep_filter
@@ -31,6 +31,10 @@ class SourceSpec:
         self.contig_col = contig_col
         self.size_col = size_col
         self.size_fallback_col = size_fallback_col
+        # optional "t"/"f" column marking the type species of a genus (GTDB only).
+        # Tables built before it was added don't have it, so readers go through
+        # tax_derep.present_type_col() rather than using this directly
+        self.type_col = type_col
 
 
 SOURCES = {
@@ -43,6 +47,7 @@ SOURCES = {
         default_reps_only=True,
         size_col="genome_size",
         contig_col="contig_count",
+        type_col="gtdb_type_species_of_genus",
     ),
     "ncbi": SourceSpec(
         name="ncbi",

@@ -38,6 +38,9 @@ REF_MIN_COMPLETENESS = 85.0
 REF_MAX_CONTAMINATION = 10.0
 MISSING_CONTAMINATION = float("inf")
 
+# what GTDB puts in gtdb_type_species_of_genus for the type species of a genus
+TYPE_SPECIES_VALUE = "t"
+
 # How many ranks FINER than the target the default --derep-rank uses
 DEREP_STEPS = 2
 
@@ -182,7 +185,12 @@ def quality_key(row, spec):
 
     Ordering rationale:
 
-    1. RefSeq REFERENCE genomes first (gated on not being too crappy)
+    0. Genomes of the TYPE SPECIES of a genus first (GTDB only, same gate as 1). The
+       type species is what a genus name is anchored to, so one-per-genus picks the
+       named, described organism over an equally good placeholder species. Tables
+       without the column (NCBI, or a GTDB table from before it was added) skip this
+
+    1. RefSeq REFERENCE genomes next (gated on not being too crappy)
 
     2. Genomes WITH checkm before genomes without. Prokaryotes have checkm and euks don't.
        In practice a group is shouldn't span those, so this should never matter, but a mixed group
@@ -200,16 +208,22 @@ def quality_key(row, spec):
     cont = _num(row.get(cont_col))
     has_checkm = comp is not None
 
-    is_ref = str(row.get(spec.ref_col) or "").strip().lower() == REFERENCE_VALUE
-    if is_ref and has_checkm:
-        is_ref = (comp >= REF_MIN_COMPLETENESS
-                  and (cont is None or cont <= REF_MAX_CONTAMINATION))
+    passes_gate = (not has_checkm
+                   or (comp >= REF_MIN_COMPLETENESS
+                       and (cont is None or cont <= REF_MAX_CONTAMINATION)))
+
+    is_ref = (str(row.get(spec.ref_col) or "").strip().lower() == REFERENCE_VALUE
+              and passes_gate)
+    is_type = (bool(spec.type_col)
+               and str(row.get(spec.type_col) or "").strip().lower() == TYPE_SPECIES_VALUE
+               and passes_gate)
 
     lvl = ASSEMBLY_LEVEL_ORDER.get(
         str(row.get(spec.level_col) or "").strip().lower(), 0) if spec.level_col else 0
 
     return (
-        0 if is_ref else 1,                                      # 1. reference genomes first
+        0 if is_type else 1,                                     # 0. type species of a genus first
+        0 if is_ref else 1,                                      # 1. then reference genomes
         0 if has_checkm else 1,                                  # 2. checkm'd before not
         -(comp if has_checkm else 0.0),                          # 3. completeness (higher bette)
         (cont if cont is not None                                #    contamination (lower better)
@@ -220,6 +234,18 @@ def quality_key(row, spec):
     )
 
 PICKERS["quality"] = quality_key
+
+
+def present_type_col(path, spec):
+    """
+    The source's type-species column if this table actually has it, else None.
+    A GTDB table downloaded before the column was added doesn't, and asking Parquet
+    for a column that isn't there is an error rather than an empty column.
+    """
+    if not spec.type_col:
+        return None
+    import pyarrow.parquet as pq  # type: ignore
+    return spec.type_col if spec.type_col in pq.read_schema(path).names else None
 
 
 def apply_quality_floor(rows, spec, min_completeness=None, max_contamination=None):
@@ -371,7 +397,7 @@ def derep(path, source, wanted_rank, wanted_taxon, derep_rank,
 
     cols = [spec.acc_col, derep_rank, spec.ref_col] + list(spec.quality_cols)
     for extra in (spec.level_col, spec.contig_col, spec.size_col,
-                  spec.size_fallback_col):
+                  spec.size_fallback_col, present_type_col(path, spec)):
         if extra and extra not in cols:
             cols.append(extra)
 

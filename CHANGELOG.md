@@ -14,11 +14,16 @@
 
 -->
 
-## v2.17.0 (NOT YET RELEASED)
+## v2.16.3 (23-Dec-2026)
 
 ### Added
 - `bit find-overrep-seqs`
   - the output table now ends with a `reverse_complemented_seq` column, holding the reverse complement of each reported sequence
+- the hosted GTDB table (`gtdb-data.parquet`) now carries GTDB's `gtdb_type_species_of_genus` column
+
+### Changed
+- `bit get-accs-from-gtdb --derep-rank`
+  - now picks a genome that is labeled as a type species of a genus first when a target group has one (it still has to be at least 85% complete and at most 10% contaminated)
 
 ---
 

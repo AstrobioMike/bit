@@ -31,14 +31,17 @@ VERSION_FILENAME = "VERSION.txt"
 
 GTDB_KEPT_COLUMNS = [
     "accession", "ncbi_genbank_assembly_accession", "ncbi_taxid",
-    "gtdb_representative", "ncbi_refseq_category",
+    "gtdb_representative", "ncbi_refseq_category", "gtdb_type_species_of_genus",
     "checkm2_completeness", "checkm2_contamination",
     "checkm_completeness", "checkm_contamination",
     "genome_size", "contig_count", "gc_count", "gc_percentage",
     "ambiguous_bases", "coding_bases", "coding_density",
 ]
 
-OUT_COLUMNS = GTDB_KEPT_COLUMNS[:5] + list(RANKS) + GTDB_KEPT_COLUMNS[5:]
+# the lineage columns sit after the identifier / status columns (through
+# gtdb_type_species_of_genus) and before the numeric ones
+_N_LEADING = GTDB_KEPT_COLUMNS.index("gtdb_type_species_of_genus") + 1
+OUT_COLUMNS = GTDB_KEPT_COLUMNS[:_N_LEADING] + list(RANKS) + GTDB_KEPT_COLUMNS[_N_LEADING:]
 
 RANK_PREFIXES = ["d__", "p__", "c__", "o__", "f__", "g__", "s__"]
 

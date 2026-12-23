@@ -118,7 +118,8 @@ jobs:
 
           # 2. checking the columns --derep-rank depends on
           for needed in ("gtdb_representative", "ncbi_genbank_assembly_accession",
-                         "checkm2_completeness", "checkm2_contamination"):
+                         "checkm2_completeness", "checkm2_contamination",
+                         "ncbi_refseq_category", "gtdb_type_species_of_genus"):
               assert needed in cols, f"missing required column: {needed}"
 
           # 3. guard against a truncated build
