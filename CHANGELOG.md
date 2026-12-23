@@ -23,7 +23,7 @@
 
 ### Changed
 - `bit get-accs-from-gtdb --derep-rank`
-  - now picks a genome that is labeled as a type species of a genus first when a target group has one (it still has to be at least 85% complete and at most 10% contaminated)
+  - now picks a genome that is labeled as a type species of a genus first when a target group has one (it still has to be at least 85% complete and at most 10% contaminated), then falling to the preference of RefSeq and quality estimates
 
 ---
 
