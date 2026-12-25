@@ -67,6 +67,7 @@ Some small test data can be grabbed with `bit data get test-data`:
 bit data get test-data genome       # an E. coli genome (GCF_000005845.2)
 bit data get test-data metagenome   # a tiny paired-end Illumina metagenomics sample (2 files, ~15 MB)
 bit data get test-data amplicon     # two tiny paired-end Illumina amplicon samples (4 files, ~1 MB)
+bit data get test-data hifi         # a subset of PacBio HiFi reads from a bacterial isolate (SRR30906685; 1 file, ~66 MB)
 ```
 
 And then, for example:

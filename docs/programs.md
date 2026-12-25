@@ -2241,6 +2241,7 @@ bit data get checkm2-db -d /path/to/ref-dbs/
 | `test-data amplicon` | two tiny paired-end Illumina amplicon samples (4 files, ~1 MB) | |
 | `test-data genome` | an *E. coli* genome (GCF_000005845.2) | |
 | `test-data metagenome` | a tiny paired-end Illumina metagenomics sample (2 files, ~15 MB) | |
+| `test-data hifi` | a subset of PacBio HiFi reads from a bacterial isolate (SRR30906685; 1 file, ~66 MB) | |
 
 All of them other than the test data take `-q/--quiet` (exit silently if the data is already present) and `-f/--force-update` (re-download it even if it is).
 
