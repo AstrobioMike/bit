@@ -87,3 +87,19 @@ def test_dl_test_data_genome_success(mock_sleep, mock_run):
 
     assert mock_run.call_args_list[0][0][0][:3] == ["curl", "-L", "--connect-timeout"]
     assert "gunzip" in mock_run.call_args_list[1][0][0]
+
+
+@patch('bit.modules.get_test_data.subprocess.run')
+@patch('bit.modules.get_test_data.time.sleep')
+def test_dl_test_data_hifi_success(mock_sleep, mock_run):
+
+    mock_run.side_effect = [
+        MagicMock(returncode=0),  # curl
+    ]
+
+    args = Namespace(datatype="hifi")
+
+    gtd.dl_test_data(args)
+
+    assert mock_run.call_count == 1
+    assert mock_run.call_args_list[0][0][0][-1].endswith("test-hifi-reads.fastq.gz")

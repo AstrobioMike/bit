@@ -33,6 +33,13 @@ def dl_test_data(args):
         start_message=("Downloading and unpacking two tiny paired-end Illumina amplicon test samples (4 files, ~1 MB total) from here: ")
         end_message=("Successfully pulled in two tiny amplicon test samples.")
 
+    elif args.datatype == "hifi":
+        page_url="https://github.com/AstrobioMike/test-data/releases/tag/test-hifi-reads-v1"
+        data_url="https://github.com/AstrobioMike/test-data/releases/download/test-hifi-reads-v1/test-hifi-reads.fastq.gz"
+        dest="test-hifi-reads.fastq.gz"
+        start_message=("Downloading a subset of PacBio HiFi reads from a bacterial isolate (SRR30906685; 1 file, ~66 MB) from here: ")
+        end_message=("Successfully pulled in the HiFi test reads (test-hifi-reads.fastq.gz).")
+
     from bit.modules.connectivity import require_internet
     require_internet([data_url], what="the data")
 

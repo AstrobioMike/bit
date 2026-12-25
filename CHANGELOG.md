@@ -13,6 +13,11 @@
 ---
 
 -->
+## v2.16.4 (NOT YET RELEASED)
+
+### Added
+- `hifi` option added to `bit get data test-data`
+
 
 ## v2.16.3 (23-Dec-2026)
 

@@ -8,6 +8,7 @@ TEST_DATA_TYPES = {
     "amplicon":   "two tiny paired-end Illumina amplicon samples (4 files, ~1 MB)",
     "genome":     "an E. coli genome (GCF_000005845.2)",
     "metagenome": "a tiny paired-end Illumina metagenomics sample (2 files, ~15 MB)",
+    "hifi":       "a subset of PacBio HiFi reads from a bacterial isolate (SRR30906685; 1 file, ~66 MB)",
 }
 
 
