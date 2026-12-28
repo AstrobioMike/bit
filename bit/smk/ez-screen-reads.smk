@@ -13,7 +13,7 @@ mapping_index_prefix = mapping_output_dir + "/index/" + targets_base_name
 reads_dir = config['reads_dir']
 min_perc_id = config['min_perc_id']
 min_perc_cov = config['min_perc_cov']
-final_output = base_output_dir + "/" + base_output_prefix + "-reads-summary.tsv"
+final_output = base_output_dir + "/" + base_output_prefix + "-summary.tsv"
 
 samples = list(reads_dict.keys())
 

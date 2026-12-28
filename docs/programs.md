@@ -924,7 +924,7 @@ Maps reads (currently paired-end only, with bwa mem) against a set of target gen
 bit ez-screen reads -t targets.fasta -r reads-dir/
 ```
 
-**Outputs:** the bam files, and a `<prefix>-reads-summary.tsv` (the prefix is "ez-screen" by default).
+**Outputs:** `<prefix>-summary.tsv`, and the bam files and logs in `<prefix>-outputs/` (the prefix is "ez-screen" by default). A run that was interrupted picks up where it stopped when run again; a finished one is only replaced with `-F` added. As `bit ez-screen assembly` writes the same output names, neither will run where the other already has outputs with the same prefix, you'd need to give one of them a different `-o`.
 
 <!-- params: bit ez-screen reads -->
 **Required Parameters**
@@ -941,6 +941,7 @@ bit ez-screen reads -t targets.fasta -r reads-dir/
 | `-o, --output-prefix <STR>` | Output prefix (default: "ez-screen") |
 | `-M, --min-perc-cov <INT>` | Minimum percent coverage required of a target (default: 80) |
 | `-m, --min-perc-id <INT>` | Minimum percent ID for a hit to be counted (default: 80) |
+| `-F, --force-overwrite` | Replace this program's earlier outputs if they already exist (nothing else in the output directory is removed) |
 
 **Snakemake Parameters**
 

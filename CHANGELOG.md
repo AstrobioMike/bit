@@ -21,7 +21,13 @@
 ### Changed
 - `bit ez-screen assembly`
   - the search databases it builds from input fasta targets now go in a `built-dbs/` subdirectory of the outputs directory, rather than clogging up the results
+- `bit ez-screen reads`
+  - outputs are now named like `bit ez-screen assembly`'s: `<prefix>-summary.tsv` (was `<prefix>-reads-summary.tsv`) and `<prefix>-outputs/` (was `<prefix>-mapping/`), so the given prefix is used as is rather than me adding things to it
+  - `-F/--force-overwrite` added when wanting to overwrite a prior output
+- `bit ez-screen`
+  - since the two subcommands write the same names now, neither will run where the other already has outputs with that prefix (`-F` or not, you'll need to point elsewhere or remove things yourself to be safe)
 
+---
 
 ## v2.16.3 (23-Dec-2026)
 

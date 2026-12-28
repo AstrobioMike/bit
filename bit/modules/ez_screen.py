@@ -36,9 +36,67 @@ def run_assembly(args, full_cmd_executed):
 def run_reads(args, full_cmd_executed):
     reads_dict = get_input_reads_dict_from_dir(args.reads_dir)
     reads_config = ReadsRunConfiguration.from_args(args)
+    outputs_dir_was_there = reads_config.mapping_output_dir.exists()
+    reads_preflight(args, reads_config, reads_dict, full_cmd_executed)
     run_reads_snakemake(reads_config, reads_dict)
+    if args.dry_run:
+        # snakemake makes its working directory even for a dry run: don't leave that behind
+        leftover = reads_config.mapping_output_dir
+        if not outputs_dir_was_there and leftover.is_dir() and set(os.listdir(leftover)) <= {".snakemake"}:
+            shutil.rmtree(leftover)
+        return
     report_read_screen_finished(args)
-    log_command_run(full_cmd_executed, reads_config.log_files_dir)
+
+
+def reads_preflight(args, reads_config, reads_dict, full_cmd_executed):
+    """
+    `bit ez-screen reads` and `bit ez-screen assembly` write the same names, <prefix>-summary.tsv and
+    <prefix>-outputs/, so each has to tell its own earlier run from the other's. A reads run keeps its record
+    (command-execution-info.txt) in <prefix>-outputs/log-files/, an assembly run at the top of <prefix>-outputs/.
+
+    With outputs of this prefix already there:
+      - not a reads run's (an assembly run's, or anything else): stops, with or without -F/--force-overwrite
+      - a reads run that didn't finish (no summary table yet): carries on, snakemake picks up where it stopped
+      - a finished reads run: stops, unless -F/--force-overwrite, which removes it and starts over
+    The run is recorded up front, so an interrupted run is still known to be a reads run.
+    """
+    from bit.modules.general import (notify_premature_exit, remove_previous_outputs,
+                                     _is_bit_run_record, _refuse_force_overwrite)
+    outputs_dir = str(reads_config.mapping_output_dir)
+    shown_dir = args.output_prefix + "-outputs/"
+    summary_tsv = args.output_prefix + "-summary.tsv"
+    run_record = reads_config.log_files_dir / "command-execution-info.txt"
+    held = [n for n in os.listdir(outputs_dir) if n != ".snakemake"] if os.path.isdir(outputs_dir) else []
+    is_reads_run = _is_bit_run_record(run_record)
+
+    if (held or os.path.lexists(summary_tsv)) and not is_reads_run:
+        if _is_bit_run_record(os.path.join(outputs_dir, "command-execution-info.txt")):
+            _refuse_force_overwrite(
+                f"A `bit ez-screen assembly` run already has this output prefix: {shown_dir}",
+                "The assembly and reads screens write the same output names, so a reads run here would overwrite "
+                "the assembly one. Please specify a different output prefix with `-o`.")
+        _refuse_force_overwrite(
+            f"Outputs with this prefix already exist: {shown_dir if held else summary_tsv}",
+            "They aren't from an earlier `bit ez-screen reads` run (there is no record of one in "
+            f"{shown_dir}log-files/), so they are not being replaced. Please remove them yourself or specify a "
+            "different output prefix with `-o`.")
+
+    if is_reads_run and os.path.lexists(summary_tsv):
+        if not getattr(args, "force_overwrite", False):
+            print(f"\n    {color_text('A finished run with this output prefix already exists:', 'yellow')}")
+            print(f"      {summary_tsv}\n      {shown_dir}")
+            print("\n    Please specify a different output prefix, or add the `-F/--force-overwrite` flag"
+                  "\n    (which replaces only this program's earlier outputs).")
+            notify_premature_exit()
+        if not args.dry_run:
+            inputs = [str(reads_config.targets)] + [f for pair in reads_dict.values() for f in pair.values()]
+            remove_previous_outputs(outputs_dir, os.listdir(outputs_dir), "log-files/command-execution-info.txt", inputs)
+            remove_previous_outputs(os.path.dirname(summary_tsv) or ".", [os.path.basename(summary_tsv)], "", inputs,
+                                    files_only=True)
+
+    if not args.dry_run:
+        os.makedirs(reads_config.log_files_dir, exist_ok=True)
+        log_command_run(full_cmd_executed, reads_config.log_files_dir)
 
 
 def assembly_preflight(args, outputs_dir, full_cmd_executed):
@@ -70,6 +128,13 @@ def prepare_outputs_dir(outputs_dir, summary_tsv, force_overwrite, inputs=()):
     """
     from bit.modules.general import (color_text, notify_premature_exit, remove_previous_outputs,
                                      _is_bit_run_record, _refuse_force_overwrite)
+    # `bit ez-screen reads` writes the same names, keeping its run record in <prefix>-outputs/log-files/
+    if _is_bit_run_record(os.path.join(outputs_dir, "log-files", "command-execution-info.txt")):
+        _refuse_force_overwrite(
+            f"A `bit ez-screen reads` run already has this output prefix: {outputs_dir}/",
+            "The assembly and reads screens write the same output names, so an assembly run here would overwrite "
+            "the reads one (`-F/--force-overwrite` doesn't cover another program's outputs). Please specify a "
+            "different output prefix with `-o`.")
     existing = [p for p in (outputs_dir, summary_tsv) if os.path.lexists(p)]
     if existing and not force_overwrite:
         print(f"\n    {color_text('Outputs with this prefix already exist:', 'yellow')}")
@@ -774,8 +839,8 @@ def report_assembly_screen_finished(args, outputs_dir):
 def report_read_screen_finished(args):
     print(f"\n{border}")
     report_message("DONE!", color = "green", trailing_newline = True)
-    out_file = f"{args.output_prefix}-reads-summary.tsv"
-    out_dir = f"{args.output_prefix}-mapping/"
+    out_file = f"{args.output_prefix}-summary.tsv"
+    out_dir = f"{args.output_prefix}-outputs/"
     print(f"    Summary table written to: {color_text(out_file, 'green')}")
     print(f"    Mapping info and logs written in subdirectory: {color_text(out_dir, 'green')}\n")
     print(f"{border}\n")
@@ -802,9 +867,12 @@ class ReadsRunConfiguration:
         return reads_run_data
 
     def populate_read_run_data(self, args):
-        self.base_output_prefix = Path(args.output_prefix).resolve().name
-        self.base_output_dir = Path(args.output_prefix).resolve().parent
-        self.mapping_output_dir = self.base_output_dir / f"{args.output_prefix}-mapping"
+        # the prefix can carry a directory (e.g., "results/run1"): the summary table and the
+        # outputs directory (mapping_output_dir) both go in that directory, named by the last part of the prefix
+        prefix = Path(args.output_prefix).resolve()
+        self.base_output_prefix = prefix.name
+        self.base_output_dir = prefix.parent
+        self.mapping_output_dir = self.base_output_dir / f"{self.base_output_prefix}-outputs"
         self.log_files_dir = self.mapping_output_dir / f"log-files"
         self.targets = Path(args.targets).absolute()
         self.reads_dir = Path(args.reads_dir).absolute()

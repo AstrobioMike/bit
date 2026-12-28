@@ -213,6 +213,8 @@ def build_parser(parent_subparsers=None, show_fine=False):
         type = float
     )
 
+    add_force(reads_optional)
+
     add_help(reads_optional)
 
     add_version_arg(reads_optional)

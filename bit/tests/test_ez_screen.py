@@ -83,7 +83,7 @@ def test_ez_screen_reads(tmp_path):
 
     run_cli(cmd)
 
-    summary_tsv = Path(f"{out_prefix}-reads-summary.tsv")
+    summary_tsv = Path(f"{out_prefix}-summary.tsv")
 
     observed = summary_tsv.read_text().splitlines()
     expected = [
@@ -1125,3 +1125,142 @@ def test_existing_db_targets_add_no_subdir(tmp_path, monkeypatch):
     ez.run_targets_search("asm.fasta", entry, str(outdir), "asm", 1, 1, "blastn")
     assert searched == ["/dbs/my-blast-db"]
     assert list(outdir.iterdir()) == []
+
+
+# the reads mapping directory sits next to the summary table, whatever the prefix
+@pytest.mark.parametrize("prefix, expected_dir", [
+    ("ez-screen", "."),
+    ("results/run1", "results"),
+    ("./results/sub/run1", "results/sub"),
+])
+def test_reads_outputs_share_a_directory(tmp_path, monkeypatch, prefix, expected_dir):
+    from types import SimpleNamespace
+    monkeypatch.chdir(tmp_path)
+    args = SimpleNamespace(output_prefix=prefix, targets="targets.fasta", reads_dir="reads", min_perc_id=99,
+                           min_perc_cov=90, jobs=1, rerun_incomplete=False, dry_run=False)
+    config = ez.ReadsRunConfiguration.from_args(args)
+    base = Path(prefix).name
+    assert config.base_output_prefix == base
+    assert config.base_output_dir == (tmp_path / expected_dir).resolve()
+    assert config.mapping_output_dir == (tmp_path / expected_dir).resolve() / f"{base}-outputs"
+    assert config.log_files_dir == config.mapping_output_dir / "log-files"
+
+
+def test_reads_outputs_absolute_prefix(tmp_path):
+    from types import SimpleNamespace
+    args = SimpleNamespace(output_prefix=str(tmp_path / "out" / "run1"), targets="targets.fasta", reads_dir="reads",
+                           min_perc_id=99, min_perc_cov=90, jobs=1, rerun_incomplete=False, dry_run=False)
+    config = ez.ReadsRunConfiguration.from_args(args)
+    assert config.base_output_dir == tmp_path / "out"
+    assert config.mapping_output_dir == tmp_path / "out" / "run1-outputs"
+
+
+# reads and assembly write the same output names, so neither runs where the other already is,
+# and a finished reads run is only replaced with -F
+def _reads_setup(tmp_path, monkeypatch, dry_run=False, force=False):
+    from types import SimpleNamespace
+    monkeypatch.chdir(tmp_path)
+    args = SimpleNamespace(output_prefix="ez-screen", targets="targets.fasta", reads_dir="reads", min_perc_id=99,
+                           min_perc_cov=90, jobs=1, rerun_incomplete=False, dry_run=dry_run, force_overwrite=force)
+    reads = {"s1": {"R1": str(tmp_path / "reads" / "s1_R1.fastq.gz"), "R2": str(tmp_path / "reads" / "s1_R2.fastq.gz")}}
+    return args, ez.ReadsRunConfiguration.from_args(args), reads
+
+
+def _reads_record(tmp_path):
+    return tmp_path / "ez-screen-outputs" / "log-files" / "command-execution-info.txt"
+
+
+def test_reads_preflight_fresh_records_the_run(tmp_path, monkeypatch):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch)
+    ez.reads_preflight(args, config, reads, "bit ez-screen reads ...")
+    assert _reads_record(tmp_path).read_text().startswith("bit version:")
+
+
+def test_reads_preflight_dry_run_writes_nothing(tmp_path, monkeypatch):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch, dry_run=True)
+    ez.reads_preflight(args, config, reads, "bit ez-screen reads ...")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_reads_preflight_refuses_where_an_assembly_run_is(tmp_path, monkeypatch, capsys, force):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch, force=force)
+    outdir = tmp_path / "ez-screen-outputs"
+    outdir.mkdir()
+    (outdir / "command-execution-info.txt").write_text("bit version: v2\n")
+    (outdir / "asm1-region-calls.tsv").write_text("x\n")
+    (tmp_path / "ez-screen-summary.tsv").write_text("target\tasm1\n")
+    with pytest.raises(SystemExit):
+        ez.reads_preflight(args, config, reads, "cmd")
+    assert "ez-screen assembly" in capsys.readouterr().out
+    assert (tmp_path / "ez-screen-summary.tsv").read_text() == "target\tasm1\n"
+    assert sorted(p.name for p in outdir.iterdir()) == ["asm1-region-calls.tsv", "command-execution-info.txt"]
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_reads_preflight_refuses_outputs_that_are_not_its_own(tmp_path, monkeypatch, capsys, force):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch, force=force)
+    (tmp_path / "ez-screen-summary.tsv").write_text("something else\n")
+    with pytest.raises(SystemExit):
+        ez.reads_preflight(args, config, reads, "cmd")
+    assert "already exist" in capsys.readouterr().out
+    assert (tmp_path / "ez-screen-summary.tsv").read_text() == "something else\n"
+    assert not (tmp_path / "ez-screen-outputs").exists()
+
+
+def test_reads_preflight_resumes_an_unfinished_run(tmp_path, monkeypatch):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch)
+    ez.reads_preflight(args, config, reads, "first run")
+    (tmp_path / "ez-screen-outputs" / "s1").mkdir()
+    (tmp_path / "ez-screen-outputs" / "s1" / "s1.bam").write_text("partial")
+    ez.reads_preflight(args, config, reads, "second run")        # no summary table yet: no exit, nothing removed
+    assert (tmp_path / "ez-screen-outputs" / "s1" / "s1.bam").exists()
+    assert "second run" in _reads_record(tmp_path).read_text()
+
+
+def test_reads_preflight_stops_on_a_finished_run_without_force(tmp_path, monkeypatch, capsys):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch)
+    ez.reads_preflight(args, config, reads, "first run")
+    (tmp_path / "ez-screen-summary.tsv").write_text("sample\ttarget\n")
+    with pytest.raises(SystemExit):
+        ez.reads_preflight(args, config, reads, "second run")
+    assert "--force-overwrite" in capsys.readouterr().out
+    assert "first run" in _reads_record(tmp_path).read_text()
+    assert (tmp_path / "ez-screen-summary.tsv").exists()
+
+
+def test_reads_preflight_force_replaces_a_finished_run(tmp_path, monkeypatch):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch)
+    ez.reads_preflight(args, config, reads, "first run")
+    (tmp_path / "ez-screen-outputs" / "old-sample").mkdir()
+    (tmp_path / "ez-screen-outputs" / "old-sample" / "old.bam").write_text("old")
+    (tmp_path / "ez-screen-summary.tsv").write_text("sample\ttarget\n")
+    (tmp_path / "other-summary.tsv").write_text("keep me\n")
+    args.force_overwrite = True
+    ez.reads_preflight(args, config, reads, "second run")
+    assert not (tmp_path / "ez-screen-summary.tsv").exists()
+    assert not (tmp_path / "ez-screen-outputs" / "old-sample").exists()
+    assert "second run" in _reads_record(tmp_path).read_text()
+    assert (tmp_path / "other-summary.tsv").read_text() == "keep me\n"
+
+
+def test_reads_preflight_force_dry_run_removes_nothing(tmp_path, monkeypatch):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch)
+    ez.reads_preflight(args, config, reads, "first run")
+    (tmp_path / "ez-screen-summary.tsv").write_text("sample\ttarget\n")
+    args.force_overwrite, args.dry_run = True, True
+    ez.reads_preflight(args, config, reads, "second run")
+    assert (tmp_path / "ez-screen-summary.tsv").exists()
+    assert "first run" in _reads_record(tmp_path).read_text()
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_assembly_refuses_where_a_reads_run_is(tmp_path, monkeypatch, capsys, force):
+    args, config, reads = _reads_setup(tmp_path, monkeypatch)
+    ez.reads_preflight(args, config, reads, "reads run")
+    (tmp_path / "ez-screen-summary.tsv").write_text("sample\ttarget\n")
+    with pytest.raises(SystemExit):
+        ez.prepare_outputs_dir("ez-screen-outputs", "ez-screen-summary.tsv", force)
+    assert "ez-screen reads" in capsys.readouterr().out
+    assert (tmp_path / "ez-screen-summary.tsv").read_text() == "sample\ttarget\n"
+    assert _reads_record(tmp_path).exists()
