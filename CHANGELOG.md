@@ -13,10 +13,14 @@
 ---
 
 -->
-## v2.16.4 (NOT YET RELEASED)
+## v2.16.4 (28-Dec-2026)
 
 ### Added
 - `hifi` option added to `bit data get test-data`
+
+### Changed
+- `bit ez-screen assembly`
+  - the search databases it builds from input fasta targets now go in a `built-dbs/` subdirectory of the outputs directory, rather than clogging up the results
 
 
 ## v2.16.3 (23-Dec-2026)

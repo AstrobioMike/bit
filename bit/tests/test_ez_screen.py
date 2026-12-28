@@ -1065,3 +1065,63 @@ def test_ez_screen_assembly_reruns_need_force_which_keeps_other_files(tmp_path):
     refused = run_cli_here(cmd[:-1] + [str(other), "-F"], check=False)
     assert refused.returncode != 0 and "may not be bit's" in " ".join(refused.stdout.split())
     assert (tmp_path / "other-outputs" / "mine.txt").read_text() == "mine"
+
+
+# the search databases built from fasta targets go in their own subdirectory
+def _entry(path, seqtype):
+    return {"entry": str(path), "modality": "fasta", "seqtype": seqtype, "names": set()}
+
+
+def test_built_blast_db_goes_in_subdir(tmp_path, monkeypatch):
+    outdir = tmp_path / "ez-screen-outputs"
+    outdir.mkdir()
+    built, searched = [], []
+
+    def fake_build(fasta, db_path):
+        assert Path(db_path).parent.is_dir()
+        Path(db_path + ".ndb").write_text("")
+        built.append(db_path)
+
+    monkeypatch.setattr(ez, "build_blast_db", fake_build)
+    monkeypatch.setattr(ez, "run_blastn", lambda assembly, db_path, *a: searched.append(db_path))
+
+    for assembly in ("asm1.fasta", "asm2.fasta"):
+        ez.run_targets_search(assembly, _entry(tmp_path / "my-targets.fasta", "nt"), str(outdir), "asm", 1, 1, "blastn")
+
+    expected = str(outdir / ez.BUILT_DBS_SUBDIR / "my-targets-blast-db")
+    assert built == [expected]                 # built once, re-used for the second assembly
+    assert searched == [expected, expected]
+    assert sorted(p.name for p in outdir.iterdir()) == [ez.BUILT_DBS_SUBDIR]
+
+
+def test_built_diamond_db_goes_in_subdir(tmp_path, monkeypatch):
+    outdir = tmp_path / "ez-screen-outputs"
+    outdir.mkdir()
+    built, searched = [], []
+
+    def fake_build(fasta, db_path):
+        assert Path(db_path).parent.is_dir()
+        Path(db_path).write_text("")
+        built.append(db_path)
+
+    monkeypatch.setattr(ez, "build_diamond_db", fake_build)
+    monkeypatch.setattr(ez, "run_diamond_blastx", lambda assembly, db_path, *a: searched.append(db_path))
+
+    for assembly in ("asm1.fasta", "asm2.fasta"):
+        ez.run_targets_search(assembly, _entry(tmp_path / "prots.faa", "aa"), str(outdir), "asm", 1, 1, "blastn")
+
+    expected = str(outdir / ez.BUILT_DBS_SUBDIR / "prots.dmnd")
+    assert built == [expected]
+    assert searched == [expected, expected]
+    assert sorted(p.name for p in outdir.iterdir()) == [ez.BUILT_DBS_SUBDIR]
+
+
+def test_existing_db_targets_add_no_subdir(tmp_path, monkeypatch):
+    outdir = tmp_path / "ez-screen-outputs"
+    outdir.mkdir()
+    searched = []
+    monkeypatch.setattr(ez, "run_blastn", lambda assembly, db_path, *a: searched.append(db_path))
+    entry = {"entry": "/dbs/my-blast-db", "modality": "db", "seqtype": "nt", "names": set()}
+    ez.run_targets_search("asm.fasta", entry, str(outdir), "asm", 1, 1, "blastn")
+    assert searched == ["/dbs/my-blast-db"]
+    assert list(outdir.iterdir()) == []

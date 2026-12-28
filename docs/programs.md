@@ -873,7 +873,7 @@ Beyond the summary tables of which targets were found overall and per contig, th
 * **Region resolution:** hits of different targets at the same place on a contig (e.g., from a target set with several similar versions of a gene) are collapsed into one "region".
 * **Island extraction:** a dense cluster of regions on a contig (an "island") is cut out into its own fasta, with some flanking sequence.
 
-**Outputs:** `<prefix>-summary.tsv` (targets by assemblies), and for each assembly the filtered search results, a per-contig hit summary, the region calls, and the extracted islands (the prefix is "ez-screen" by default).
+**Outputs:** `<prefix>-summary.tsv` (targets by assemblies), and for each assembly the filtered search results, a per-contig hit summary, the region calls, and the extracted islands (the prefix is "ez-screen" by default). The search databases built from fasta targets are kept in a `built-dbs/` subdirectory of the outputs directory.
 
 <!-- params: bit ez-screen assembly -->
 **Required Parameters**

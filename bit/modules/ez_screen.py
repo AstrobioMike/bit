@@ -419,12 +419,17 @@ def get_targets(targets, modality, seqtype):
     return targets_dict
 
 
+# where the search databases built from fasta targets go, within the outputs directory
+BUILT_DBS_SUBDIR = "built-dbs"
+
+
 def run_targets_search(assembly, entry_info, outputs_dir, out_base, num_jobs, num_threads, task):
     """
     dispatches one targets entry to the right search engine and return a
     BLAST-outfmt-6-shaped DataFrame. nucleotide -> blastn; protein -> DIAMOND
-    blastx (building a blast db or .dmnd in outputs_dir first if the entry is
-    a fasta, so searches always run in db mode)
+    blastx (building a blast db or .dmnd first if the entry is a fasta, so
+    searches always run in db mode; those go in the BUILT_DBS_SUBDIR
+    subdirectory of outputs_dir, to keep them out of the way of the results)
 
     nucleotide searches are parallelized as num_jobs blastn processes with
     num_threads threads each; DIAMOND gets num_jobs * num_threads threads in one process
@@ -436,10 +441,13 @@ def run_targets_search(assembly, entry_info, outputs_dir, out_base, num_jobs, nu
     # tag outputs per-entry so multiple targets files don't clobber each other
     entry_tag = safe_name(os.path.splitext(os.path.basename(entry))[0])
 
+    dbs_dir = os.path.join(outputs_dir, BUILT_DBS_SUBDIR)
+
     if seqtype == "nt":
         if modality == "fasta":
-            db_path = f"{outputs_dir}/{entry_tag}-blast-db"
+            db_path = f"{dbs_dir}/{entry_tag}-blast-db"
             if not os.path.exists(f"{db_path}.ndb"):
+                os.makedirs(dbs_dir, exist_ok=True)
                 build_blast_db(entry, db_path)
         else:
             db_path = entry  # already a blast db
@@ -448,8 +456,9 @@ def run_targets_search(assembly, entry_info, outputs_dir, out_base, num_jobs, nu
 
     # protein
     if modality == "fasta":
-        db_path = f"{outputs_dir}/{entry_tag}.dmnd"
+        db_path = f"{dbs_dir}/{entry_tag}.dmnd"
         if not os.path.exists(db_path):
+            os.makedirs(dbs_dir, exist_ok=True)
             build_diamond_db(entry, db_path)
     else:
         db_path = entry  # already a .dmnd db
