@@ -8,7 +8,7 @@
 
 # bit: a multipurpose collection of bioinformatics tools
 
-**Documentation lives at [astrobiomike.org/bit](https://astrobiomike.org/bit/)**, including what each [program](https://astrobiomike.org/bit/programs/) does with examples and parameters, and the [workflows](https://astrobiomike.org/bit/workflows/).
+**Documentation lives at [astrobiomike.org/bit](https://astrobiomike.org/bit/).**
 
 * [**Overview**](#overview)
   * [**Programs**](#programs)
@@ -269,6 +269,6 @@ If you are using a program in *bit* that also leverages another program, please 
 ---
 
 ## Shameless plug
-For [phylogenomics](https://astrobiomike.github.io/genomics/phylogenomics), checkout [GToTree](https://github.com/AstrobioMike/GToTree/wiki) 🙂  
+For [phylogenomics](https://astrobiomike.github.io/genomics/phylogenomics), checkout [GToTree](https://astrobiomike.org/gtotree) 🙂  
 
 ---

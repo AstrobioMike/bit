@@ -40,6 +40,11 @@
   --md-footer-bg-color--dark: #0e1416;
 }
 
+/* tables at 90% of the body text size */
+.md-typeset table:not([class]) {
+  font-size: 0.72rem;
+}
+
 /* blockquotes, which the pages use for notes */
 .md-typeset blockquote {
   border-left-color: var(--bit-cyan-light);
